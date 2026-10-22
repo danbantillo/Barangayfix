@@ -1,16 +1,49 @@
-# React + Vite
+# BarangayFix
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A web app where residents of a barangay report local problems (damaged roads, broken streetlights, garbage, drainage) and barangay officials update their status. Monolithic React + Vite app on Supabase. See [docs/architecture.md](docs/architecture.md).
 
-Currently, two official plugins are available:
+## Setup (fresh clone)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Requirements: [Node.js](https://nodejs.org) 20.19+ or 22.12+ (needed by Vite 8), Git.
 
-## React Compiler
+```bash
+git clone https://github.com/Caeilanlightwood77/it109_ckem1.git
+cd it109_ckem1
+git checkout ckem1-barangayfix
+npm install
+cp .env.example .env        # Windows: copy .env.example .env
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Open `.env` and paste the group's Supabase values (ask the Part B owner, or Supabase → Project Settings → API):
 
-## Expanding the ESLint configuration
+```
+VITE_SUPABASE_URL=...
+VITE_SUPABASE_ANON_KEY=...
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Then run:
+
+```bash
+npm run dev
+```
+
+Open http://localhost:5173, click **Sign up**, then log in.
+
+### Supabase setup (once per group, Part B / Part C owners)
+
+1. Create a project at https://supabase.com.
+2. SQL Editor → paste `supabase/migrations/001_init.sql` → Run.
+3. Authentication → Sign In / Providers → Email is on. For quick testing you may turn off **Confirm email**; otherwise each new user must click the link in their email before logging in.
+4. To make someone an official, see "Users and roles" in `docs/architecture.md`.
+
+Never commit `.env` (it is in `.gitignore`). The `.env` inherited from `main` was already tracked, so the Part B owner removes it from git once with `git rm --cached .env` and commits that.
+
+## Who did what
+
+| Member | GitHub username | Part | PR # |
+|---|---|---|---|
+| | | A – App skeleton | |
+| | | B – Supabase and login | |
+| | | C – Database | |
+| | | D – Screens (placeholder pages + navigation) | |
+| | | E – Architecture docs | |
