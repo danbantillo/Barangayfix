@@ -36,14 +36,14 @@ Open http://localhost:5173, click **Sign up**, then log in.
 3. Authentication → Sign In / Providers → Email is on. For quick testing you may turn off **Confirm email**; otherwise each new user must click the link in their email before logging in.
 4. To make someone an official, see "Users and roles" in `docs/architecture.md`.
 
-Never commit `.env` (it is in `.gitignore`). The `.env` inherited from `main` was already tracked, so the Part B owner removes it from git once with `git rm --cached .env` and commits that.
+Never commit `.env` (it is in `.gitignore`).
 
 ## Who did what
 
 | Member | GitHub username | Part | PR # |
 |---|---|---|---|
-| | | A – App skeleton | |
-| | | B – Supabase and login | |
+| Anthony Adlawon | daijoubu-desuka | A – App skeleton | #3 |
+| Anthony Adlawon | daijoubu-desuka | B – Supabase and login | #4 |
 | | | C – Database | |
 | | | D – Screens (placeholder pages + navigation) | |
 | | | E – Architecture docs | |
