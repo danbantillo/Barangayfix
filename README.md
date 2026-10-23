@@ -44,6 +44,6 @@ Never commit `.env` (it is in `.gitignore`).
 |---|---|---|---|
 | Anthony Adlawon | daijoubu-desuka | A – App skeleton | #3 |
 | Anthony Adlawon | daijoubu-desuka | B – Supabase and login | #4 |
-| Bantillo Daniel | danbantillo | C – Database | |
-| Bantillo Daniel | danbantillo | D – Screens (placeholder pages + navigation) | |
+| Bantillo Daniel | danbantillo | C – Database | #11 |
+| Bantillo Daniel | danbantillo | D – Screens (placeholder pages + navigation) | #12 |
 | | | E – Architecture docs | |
