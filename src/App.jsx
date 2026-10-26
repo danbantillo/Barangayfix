@@ -1,6 +1,8 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import './App.css'
+import { supabase } from './lib/supabase'
+import Login from './pages/Login.jsx'
 
 const initialReports = [
   {
@@ -30,7 +32,9 @@ const initialReports = [
 ]
 
 function App() {
-  const [activePage, setActivePage] = useState('dashboard')
+  const [user, setUser] = useState(null);
+const [loading, setLoading] = useState(true);
+const [activePage, setActivePage] = useState('dashboard')
   const [reports, setReports] = useState(initialReports)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
@@ -46,6 +50,24 @@ function App() {
     setActivePage(page)
     setMessage('')
   }
+
+  // Supabase auth initialization
+  useEffect(() => {
+    // Get initial session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const updateForm = (event) => {
     const { name, value } = event.target
@@ -105,7 +127,17 @@ function App() {
   const statusClass = (status) =>
     status.toLowerCase().replace(/\s+/g, '-')
 
+  if (loading) {
   return (
+    <div className="page auth">
+      <p>Loading…</p>
+    </div>
+  );
+}
+if (!user) {
+  return <Login />;
+}
+return (
     <div className="app-layout">
       <aside className="sidebar">
         <div className="brand">
@@ -139,6 +171,11 @@ function App() {
           <div>
             <strong>BarangayFix</strong>
             <p>Local issues, shared solutions.</p>
+{user && (
+  <button className="link" onClick={() => supabase.auth.signOut()}>
+    Logout
+  </button>
+)}
           </div>
         </div>
       </aside>
@@ -152,8 +189,8 @@ function App() {
           <div className="demo-user">
             <div className="avatar">R</div>
             <div>
-              <strong>Resident</strong>
-              <span>Demo account</span>
+              <strong>{user?.email || 'Resident'}</strong>
+              <span>{user ? user.email : 'Not signed in'}</span>
             </div>
           </div>
         </header>
