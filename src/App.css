@@ -770,3 +770,10 @@ textarea:focus-visible {
     max-width: 100%;
   }
 }
+
+/* The starter's dark mode makes h1/h2 near-white; the app panels are white, so set explicit colors. */
+.app-layout { color: #273247; color-scheme: light; }
+.app-layout h1,
+.app-layout h2,
+.app-layout h3 { color: #273247; }
+.welcome-banner h2 { color: #fff; }
