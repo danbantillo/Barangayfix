@@ -1,8 +1,5 @@
-
 import { useState } from 'react'
 import './App.css'
-import { supabase } from './lib/supabase'
-import Login from './pages/Login.jsx'
 
 const initialReports = [
   {
@@ -104,10 +101,6 @@ function App() {
     { id: 'community', label: 'Community Issue Board', icon: '☷' },
   ]
 
-  const statusClass = (status) =>
-    status.toLowerCase().replace(/\s+/g, '-')
-
-  if (loading) {
   return (
     <div className="app-layout">
       <aside className="sidebar">
