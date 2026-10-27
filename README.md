@@ -14,6 +14,14 @@ npm install
 cp .env.example .env        # Windows: copy .env.example .env
 ```
 
+Already cloned? Get the latest instead (run this inside the `it109_ckem1` folder):
+
+```bash
+git switch ckem1-barangayfix
+git pull
+npm install
+```
+
 Open `.env` and paste the group's Supabase values (ask the Part B owner, or Supabase → Project Settings → API):
 
 ```
@@ -44,6 +52,6 @@ Never commit `.env` (it is in `.gitignore`).
 |---|---|---|---|
 | Anthony Adlawon | daijoubu-desuka | A – App skeleton | #3 |
 | Anthony Adlawon | daijoubu-desuka | B – Supabase and login | #4 |
-| Bantillo Daniel | danbantillo| C – Database | #12 |
+| Bantillo Daniel | danbantillo | C – Database | #12 |
 | Bantillo Daniel | danbantillo | D – Screens (placeholder pages + navigation) | #11 |
 | | | E – Architecture docs | |
