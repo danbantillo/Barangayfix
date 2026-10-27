@@ -25,6 +25,7 @@ export default function Login() {
 
   return (
     <main className="page auth">
+      <div className="auth-badge">B</div>
       <h1>BarangayFix</h1>
       <p>Report and track local issues in our barangay.</p>
       <form onSubmit={submit}>
