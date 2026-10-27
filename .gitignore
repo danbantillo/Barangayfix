@@ -23,5 +23,13 @@ dist-ssr
 *.sln
 *.sw?
 
-# secrets — never commit these
+# Environment & secrets — never commit these
 .env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
