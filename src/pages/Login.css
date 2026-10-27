@@ -1,0 +1,7 @@
+.auth { max-width: 380px; margin: 4rem auto; padding: 1.5rem; background: #fff; border-radius: 12px; box-shadow: 0 2px 12px #0002; text-align: left; }
+.auth h1 { margin: 0 0 .25rem; }
+.auth form { display: grid; gap: .75rem; }
+.auth label { display: grid; gap: .25rem; font-weight: 600; }
+.auth input { padding: .55rem; border: 1px solid #c9d1d9; border-radius: 6px; font: inherit; }
+.auth button { padding: .6rem; border: 0; border-radius: 6px; background: #4f5fc9; color: #fff; font: inherit; cursor: pointer; }
+.auth button.link { background: none; color: #4f5fc9; text-decoration: underline; }
