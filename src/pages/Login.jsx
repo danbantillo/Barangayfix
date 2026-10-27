@@ -1,3 +1,4 @@
+import './Login.css'
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 
@@ -33,7 +34,7 @@ export default function Login() {
         )}
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label>Password<input type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        <button disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}</button>
+        <button disabled={busy}>{busy ? 'Please wait???' : mode === 'login' ? 'Log in' : 'Create account'}</button>
         {msg && <p role="alert">{msg}</p>}
       </form>
       <button className="link" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setMsg('') }}>
