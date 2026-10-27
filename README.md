@@ -14,6 +14,14 @@ npm install
 cp .env.example .env        # Windows: copy .env.example .env
 ```
 
+Already cloned? Get the latest instead (run this inside the `it109_ckem1` folder):
+
+```bash
+git switch ckem1-barangayfix
+git pull
+npm install
+```
+
 Open `.env` and paste the group's Supabase values (ask the Part B owner, or Supabase → Project Settings → API):
 
 ```
