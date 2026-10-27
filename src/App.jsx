@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import './App.css'
+import { supabase } from './lib/supabase'
 
 const initialReports = [
   {
@@ -28,7 +29,8 @@ const initialReports = [
   },
 ]
 
-function App() {
+function App({ user }) {
+  const displayName = user?.user_metadata?.full_name || user?.email || 'Resident'
   const [activePage, setActivePage] = useState('dashboard')
   const [reports, setReports] = useState(initialReports)
   const [search, setSearch] = useState('')
@@ -146,11 +148,18 @@ function App() {
             <h1>{pageTitles[activePage]}</h1>
           </div>
           <div className="demo-user">
-            <div className="avatar">R</div>
+            <div className="avatar">{displayName.charAt(0).toUpperCase()}</div>
             <div>
-              <strong>Resident</strong>
-              <span>Demo account</span>
+              <strong>{displayName}</strong>
+              <span>{user?.email ?? 'Demo account'}</span>
             </div>
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => supabase.auth.signOut()}
+            >
+              Log out
+            </button>
           </div>
         </header>
 
