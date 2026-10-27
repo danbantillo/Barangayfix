@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Children, cloneElement, isValidElement, useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import Login from './pages/Login'
 
@@ -11,13 +11,11 @@ export default function AuthGate({ children }) {
   }, [])
   if (session === undefined) return null
   if (!session) return <Login />
-  const name = session.user.user_metadata?.full_name || session.user.email
   return (
     <>
-      <div style={{ position: 'fixed', bottom: 12, right: 12, zIndex: 10, background: '#fff', padding: '6px 12px', borderRadius: 8, boxShadow: '0 1px 6px #0003', fontSize: 13 }}>
-        {name} <button onClick={() => supabase.auth.signOut()}>Log out</button>
-      </div>
-      {children}
+      {Children.map(children, (child) =>
+        isValidElement(child) ? cloneElement(child, { user: session.user }) : child
+      )}
     </>
   )
 }
