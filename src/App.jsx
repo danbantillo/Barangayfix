@@ -1,23 +1,114 @@
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import './App.css'
 import { supabase } from './lib/supabase'
 import Login from './pages/Login.jsx'
 
+const initialReports = [
+  {
+    id: 1,
+    title: 'Damaged Road',
+    description: 'A road needs repair near the community center.',
+    location: 'Community Center',
+    category: 'Road',
+    status: 'Pending',
+  },
+  {
+    id: 2,
+    title: 'Broken Streetlight',
+    description: 'The streetlight is not working at night.',
+    location: 'Main Street',
+    category: 'Streetlight',
+    status: 'In Progress',
+  },
+  {
+    id: 3,
+    title: 'Garbage Collection',
+    description: 'Garbage collection is needed in the area.',
+    location: 'Purok 2',
+    category: 'Garbage',
+    status: 'Resolved',
+  },
+]
+
 function App() {
-  const [count, setCount] = useState(0)
+  const [activePage, setActivePage] = useState('dashboard')
+  const [reports, setReports] = useState(initialReports)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('All')
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    location: '',
+    category: 'Road',
+  })
+  const [message, setMessage] = useState('')
+
+  const goTo = (page) => {
+    setActivePage(page)
+    setMessage('')
+  }
+
+  const updateForm = (event) => {
+    const { name, value } = event.target
+    setForm((previous) => ({ ...previous, [name]: value }))
+  }
+
+  const submitReport = (event) => {
+    event.preventDefault()
+
+    const newReport = {
+      id: Date.now(),
+      ...form,
+      status: 'Pending',
+    }
+
+    setReports((previous) => [newReport, ...previous])
+    setForm({
+      title: '',
+      description: '',
+      location: '',
+      category: 'Road',
+    })
+    setMessage('Demo report added successfully!')
+  }
+
+  const visibleReports = reports.filter((report) => {
+    const matchesSearch = [
+      report.title,
+      report.description,
+      report.location,
+      report.category,
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(search.toLowerCase())
+
+    const matchesStatus =
+      statusFilter === 'All' || report.status === statusFilter
+
+    return matchesSearch && matchesStatus
+  })
+
+  const pageTitles = {
+    dashboard: 'Dashboard',
+    report: 'Report an Issue',
+    myReports: 'My Reports',
+    community: 'Community Issue Board',
+  }
+
+  const navigation = [
+    { id: 'dashboard', label: 'Dashboard', icon: '⌂' },
+    { id: 'report', label: 'Report an Issue', icon: '+' },
+    { id: 'myReports', label: 'My Reports', icon: '▤' },
+    { id: 'community', label: 'Community Issue Board', icon: '☷' },
+  ]
+
+  const statusClass = (status) =>
+    status.toLowerCase().replace(/\s+/g, '-')
 
   if (loading) {
   return (
-    <div className="page auth">
-      <p>Loading…</p>
-    </div>
-  );
-}
-if (!user) {
-  return <Login />;
-}
-return (
     <div className="app-layout">
       <aside className="sidebar">
         <div className="brand">
@@ -51,11 +142,6 @@ return (
           <div>
             <strong>BarangayFix</strong>
             <p>Local issues, shared solutions.</p>
-{user && (
-  <button className="link" onClick={() => supabase.auth.signOut()}>
-    Logout
-  </button>
-)}
           </div>
         </div>
       </aside>
@@ -69,8 +155,8 @@ return (
           <div className="demo-user">
             <div className="avatar">R</div>
             <div>
-              <strong>{user?.email || 'Resident'}</strong>
-              <span>{user ? user.email : 'Not signed in'}</span>
+              <strong>Resident</strong>
+              <span>Demo account</span>
             </div>
           </div>
         </header>
@@ -257,54 +343,92 @@ return (
                   className="button button-primary"
                   onClick={() => goTo('report')}
                 >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+                  + New Report
+                </button>
+              </div>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+              <div className="notice">
+                This checkpoint uses sample data. Reports are not yet linked
+                to authenticated residents.
+              </div>
+              <ReportList reports={reports} />
+            </section>
+          )}
+
+          {activePage === 'community' && (
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Community Issue Board</h2>
+                  <p>Browse the issues listed in this demo.</p>
+                </div>
+                <button
+                  className="button button-primary"
+                  onClick={() => goTo('report')}
+                >
+                  + Report an Issue
+                </button>
+              </div>
+
+              <div className="filters">
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search reports or locations..."
+                  aria-label="Search reports"
+                />
+                <select
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  aria-label="Filter by status"
+                >
+                  <option>All</option>
+                  <option>Pending</option>
+                  <option>In Progress</option>
+                  <option>Resolved</option>
+                </select>
+              </div>
+
+              <ReportList reports={visibleReports} />
+              {visibleReports.length === 0 && (
+                <p className="empty-state">No matching reports found.</p>
+              )}
+            </section>
+          )}
+
+          <footer className="page-footer">
+            BarangayFix · IT 109 Final Project · Skeleton Demo
+          </footer>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function ReportList({ reports }) {
+  if (reports.length === 0) {
+    return <p className="empty-state">No reports to display.</p>
+  }
+
+  return (
+    <div className="report-list">
+      {reports.map((report) => (
+        <article className="report-row" key={report.id}>
+          <div className="report-symbol">⌖</div>
+          <div className="report-details">
+            <h3>{report.title}</h3>
+            <p>{report.description}</p>
+            <span className="report-location">⌖ {report.location}</span>
+          </div>
+          <div className="report-meta">
+            <span className="category-tag">{report.category}</span>
+            <span className={`status ${report.status.toLowerCase().replace(/\s+/g, '-')}`}>
+              {report.status}
+            </span>
+          </div>
+        </article>
+      ))}
+    </div>
   )
 }
 
