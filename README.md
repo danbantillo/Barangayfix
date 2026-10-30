@@ -46,4 +46,5 @@ Never commit `.env` (it is in `.gitignore`).
 | Anthony Adlawon | daijoubu-desuka | B – Supabase and login | #4 |
 | Bantillo Daniel | danbantillo| C – Database | #12 |
 | Bantillo Daniel | danbantillo | D – Screens (placeholder pages + navigation) | #11 |
-| | | E – Architecture docs | |
+| Franz Jedd M. Abejay | FranzJedd-Abejay | E – Architecture docs | #1 |
+
