@@ -45,13 +45,14 @@ export default function AssignReports({ onOpenIssue }) {
     setActionError('')
     setSavingId(reportId)
     const newStatus = staffId ? 'In Progress' : 'Pending'
-    const { error } = await assignIssue(reportId, staffId || null, newStatus)
+    try {
+      const { error } = await assignIssue(reportId, staffId || null, newStatus)
+      if (error) {
+        console.error('Could not assign report:', error)
+        setActionError('Something went wrong')
+        return
+      }
 
-    setSavingId(null)
-    if (error) {
-      console.error('Could not assign report:', error)
-      setActionError('Something went wrong')
-    } else {
       const found = reports.find((x) => x.id === reportId)
       const staffObj = staff.find((s) => s.id === staffId)
       const notifs = []
@@ -97,6 +98,8 @@ export default function AssignReports({ onOpenIssue }) {
           : r
         )
       )
+    } finally {
+      setSavingId(null)
     }
   }
 

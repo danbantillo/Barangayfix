@@ -25,7 +25,7 @@ function BellIcon({ className }) {
 }
 
 // NotificationBell.jsx
-// Notification bell for topbar. Polls every 3 seconds and lets users read/clear alerts.
+// Notification bell for topbar. Polls while visible and lets users read/clear alerts.
 
 export default function NotificationBell({ user, onSelectIssue }) {
   const [notifications, setNotifications] = useState([])
@@ -36,6 +36,7 @@ export default function NotificationBell({ user, onSelectIssue }) {
   const bellRef                           = useRef(null)
   const initialLoadedRef                  = useRef(false)
   const knownIdsRef                       = useRef(new Set())
+  const lastFetchErrorRef                 = useRef(null)
   const userId = user?.id
 
   const handleIncomingNotification = useCallback((newNotif) => {
@@ -57,6 +58,8 @@ export default function NotificationBell({ user, onSelectIssue }) {
       const { data, error } = await fetchUserNotifications(userId)
 
       if (error) throw error
+
+      lastFetchErrorRef.current = null
       if (!data) return
 
       setErrorMessage('')
@@ -71,7 +74,11 @@ export default function NotificationBell({ user, onSelectIssue }) {
 
       setNotifications(data)
     } catch (error) {
-      console.error('Could not load notifications:', error)
+      const errorKey = error?.message ?? String(error)
+      if (lastFetchErrorRef.current !== errorKey) {
+        console.error('Could not load notifications:', error)
+        lastFetchErrorRef.current = errorKey
+      }
       setErrorMessage('Could not load notifications. Please try again.')
     }
   }, [handleIncomingNotification, userId])
@@ -127,20 +134,25 @@ export default function NotificationBell({ user, onSelectIssue }) {
   useEffect(() => {
     if (!userId) return undefined
 
-    const initialLoad = setTimeout(fetchNotifications, 0)
-    const interval = setInterval(fetchNotifications, 3000)
+    function refreshIfVisible() {
+      if (document.visibilityState === 'visible') fetchNotifications()
+    }
+
+    refreshIfVisible()
+    const interval = setInterval(refreshIfVisible, 30_000)
 
     function handleClickOutside(e) {
       if (bellRef.current && !bellRef.current.contains(e.target)) setIsOpen(false)
     }
+    document.addEventListener('visibilitychange', refreshIfVisible)
     document.addEventListener('pointerdown', handleClickOutside)
 
     return () => {
-      clearTimeout(initialLoad)
       clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshIfVisible)
       document.removeEventListener('pointerdown', handleClickOutside)
     }
-  }, [fetchNotifications, handleIncomingNotification, userId])
+  }, [fetchNotifications, userId])
 
   const unreadCount = notifications.filter((n) => !n.read).length
 

@@ -15,6 +15,7 @@ export default function VerifyUsers() {
   const [tab,       setTab]       = useState('pending')   // 'pending' | 'approved' | 'rejected'
   const [proofModal, setProofModal] = useState(null)      // { name, url } | null
   const [proofBusy, setProofBusy]   = useState(null)      // profile id being loaded
+  const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
 
   useEffect(() => { fetchProfiles() }, [])
@@ -41,35 +42,45 @@ export default function VerifyUsers() {
       ? 'staff'
       : null
     const roleToSave = newStatus === 'approved' ? approvedRole : 'resident'
-    const { error } = await updateProfile(profileId, roleToSave, newStatus)
+    setSaving(true)
+    try {
+      const { error } = await updateProfile(profileId, roleToSave, newStatus)
 
-    if (error) {
-      console.error('Profile verification update failed:', error)
-      alert('Something went wrong')
-    } else {
-      setProfiles((prev) =>
-        prev.map((p) => p.id === profileId
-          ? {
-              ...p,
-              role: newStatus === 'approved' ? (approvedRole || p.role) : 'resident',
-              verification_status: newStatus,
-            }
-          : p)
-      )
+      if (error) {
+        console.error('Profile verification update failed:', error)
+        alert('Something went wrong')
+      } else {
+        setProfiles((prev) =>
+          prev.map((p) => p.id === profileId
+            ? {
+                ...p,
+                role: newStatus === 'approved' ? (approvedRole || p.role) : 'resident',
+                verification_status: newStatus,
+              }
+            : p)
+        )
+      }
+    } finally {
+      setSaving(false)
     }
   }
 
   // ── Change role (resident / staff / admin) ───────────────────────────────────
   async function setRole(profileId, newRole) {
-    const { error } = await updateProfile(profileId, newRole, null)
+    setSaving(true)
+    try {
+      const { error } = await updateProfile(profileId, newRole, null)
 
-    if (error) {
-      console.error('Profile role update failed:', error)
-      alert('Something went wrong')
-    } else {
-      setProfiles((prev) =>
-        prev.map((p) => p.id === profileId ? { ...p, role: newRole } : p)
-      )
+      if (error) {
+        console.error('Profile role update failed:', error)
+        alert('Something went wrong')
+      } else {
+        setProfiles((prev) =>
+          prev.map((p) => p.id === profileId ? { ...p, role: newRole } : p)
+        )
+      }
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -212,6 +223,7 @@ export default function VerifyUsers() {
                     className="vu-role-select"
                     value={p.role}
                     onChange={(e) => setRole(p.id, e.target.value)}
+                    disabled={saving}
                   >
                     <option value="resident">Resident</option>
                     <option value="staff" disabled={p.verification_status !== 'approved'}>Staff</option>
@@ -242,24 +254,24 @@ export default function VerifyUsers() {
                     <button
                       className="vu-btn vu-btn-approve"
                       onClick={() => setVerification(p.id, 'approved')}
-                      disabled={!p.proof_url}
+                      disabled={!p.proof_url || saving}
                       title={!p.proof_url ? 'The applicant must upload proof before approval.' : undefined}
                     >
                       {p.requested_role === 'staff' ? 'Approve Staff' : 'Approve Resident'}
                     </button>
-                    <button className="vu-btn vu-btn-reject" onClick={() => setVerification(p.id, 'rejected')}>
+                    <button className="vu-btn vu-btn-reject" onClick={() => setVerification(p.id, 'rejected')} disabled={saving}>
                       ✗ Reject
                     </button>
                   </div>
                 )}
                 {tab === 'approved' && (
-                  <button className="vu-btn vu-btn-reject" onClick={() => setVerification(p.id, 'rejected')}>
+                  <button className="vu-btn vu-btn-reject" onClick={() => setVerification(p.id, 'rejected')} disabled={saving}>
                     ✗ Revoke Access
                   </button>
                 )}
                 {tab === 'rejected' && (
                   <>
-                    <button className="vu-btn vu-btn-approve" onClick={() => setVerification(p.id, 'approved')}>
+                    <button className="vu-btn vu-btn-approve" onClick={() => setVerification(p.id, 'approved')} disabled={saving}>
                       ✓ Re-approve
                     </button>
                     <button type="button" className="button button-outline" disabled={deletingId === p.id} onClick={() => deleteApplicant(p)}>

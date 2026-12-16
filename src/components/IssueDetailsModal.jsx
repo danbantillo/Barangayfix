@@ -143,6 +143,7 @@ export default function IssueDetailsModal({
         currentProfile?.full_name ||
         currentUser?.user_metadata?.full_name
       const authorRole = currentProfile?.role || 'resident'
+      const commentTitle = `${authorName} commented on ${currentIssue.title}`.slice(0, 120)
       let adminProfiles = []
 
       if (authorRole !== 'admin') {
@@ -186,7 +187,7 @@ export default function IssueDetailsModal({
           user_id: currentIssue.user_id,
           title: statusChanged
             ? `Status changed to ${newStatus}`
-            : `Update from ${authorName}`,
+            : commentTitle,
           message: `${authorName} (${authorRole === 'staff' ? 'Barangay Officer' : authorRole}): "${caption.trim().slice(0, 80)}"`,
           issue_id: currentIssue.id,
         })
@@ -195,7 +196,9 @@ export default function IssueDetailsModal({
       if (currentIssue.assigned_to && currentIssue.assigned_to !== currentUser?.id) {
         notifs.push({
           user_id: currentIssue.assigned_to,
-          title: `Update on "${currentIssue.title}"`,
+          title: statusChanged
+            ? `Update on "${currentIssue.title}"`
+            : commentTitle,
           message: `${authorName}: "${caption.trim().slice(0, 80)}"`,
           issue_id: currentIssue.id,
         })
@@ -207,7 +210,9 @@ export default function IssueDetailsModal({
             if (adm.id !== currentUser?.id) {
               notifs.push({
                 user_id: adm.id,
-                title: `Report Update: "${currentIssue.title}"`,
+                title: statusChanged
+                  ? `Report Update: "${currentIssue.title}"`
+                  : commentTitle,
                 message: `${authorName} (${authorRole}): "${caption.trim().slice(0, 80)}"`,
                 issue_id: currentIssue.id,
               })
@@ -216,8 +221,15 @@ export default function IssueDetailsModal({
         }
       }
 
-      if (notifs.length > 0) {
-        const results = await Promise.all(notifs.map((notification) =>
+      const notifiedRecipients = new Set()
+      const uniqueNotifs = notifs.filter((notification) => {
+        if (notifiedRecipients.has(notification.user_id)) return false
+        notifiedRecipients.add(notification.user_id)
+        return true
+      })
+
+      if (uniqueNotifs.length > 0) {
+        const results = await Promise.all(uniqueNotifs.map((notification) =>
           createIssueNotification(notification)
         ))
         const notificationError = results.find((result) => result.error)?.error

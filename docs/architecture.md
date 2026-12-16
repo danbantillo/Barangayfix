@@ -56,7 +56,7 @@ flowchart LR
 1. A resident signs up or an official submits a staff application. Every public signup starts with resident-level, pending access. Applicants upload residency proof or official credentials; an administrator reviews and approves or rejects the application.
 2. Screen components call `src/services/issues.js`, `profiles.js`, `staff.js`, and related modules to create, read, and update Supabase records. Approved residents can edit their own pending report details; RLS and database triggers enforce the allowed fields and status.
 3. Admin assignment, profile management, notification creation, and official status changes use database RPCs through service modules. Plain issue comments use the issue service.
-4. `NotificationBell` polls notifications every three seconds through `src/services/notifications.js`; it does not subscribe to Realtime.
+4. `NotificationBell` polls notifications every 30 seconds while the tab is visible, skips hidden tabs, and refreshes when the tab becomes visible again; it does not subscribe to Realtime.
 5. The Integration Test page calls the Resend test-email Edge Function, directly queries PostgREST for its REST/RPC checks, and invokes the official-only `test-webhook` function.
 6. `supabase/setup/issue_webhook.sql` defines an `issues` INSERT trigger which uses `pg_net` to call `issue-created-webhook`. That function checks `x-webhook-secret`, looks up approved staff/admin email addresses with the service-role client, then sends mail via Resend.
 7. Signed-in users can update their own name, address, and profile photo. A verified resident who changes their address returns to pending review.
