@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createIssueUpdate, fetchIssueDetails, fetchIssueUpdates, updateIssueStatus } from '../services/issues'
 import { fetchAdminProfiles, fetchStaffById } from '../services/staff'
 import { createIssueNotification } from '../services/notifications'
-import { getPublicUrl, uploadIssuePhoto } from '../services/storage'
+import { getPublicUrl, removeFiles, uploadIssuePhoto } from '../services/storage'
 
 // IssueDetailsModal.jsx
 // Displays full issue details, assigned officer info, and a live timeline
@@ -116,7 +116,8 @@ export default function IssueDetailsModal({
     if (!caption.trim() && !photoFile) return
     setSubmitting(true)
     setActionError('')
-    let statusWasUpdated = false
+    let uploadedPhotoPath = null
+    let updateSaved = false
 
     try {
       const currentIssue = activeIssue
@@ -131,6 +132,7 @@ export default function IssueDetailsModal({
         const path = `${currentUser.id}/updates/${currentIssue.id}_${crypto.randomUUID()}.${ext}`
         const { error: uploadErr } = await uploadIssuePhoto(path, photoFile, photoFile.type)
         if (uploadErr) throw uploadErr
+        uploadedPhotoPath = path
         const { data: pubData } = getPublicUrl('issue-photos', path)
         photoUrl = pubData.publicUrl
       }
@@ -147,24 +149,33 @@ export default function IssueDetailsModal({
         adminProfiles = data || []
       }
 
+      let newUpdate
+      let savedUpdates
       if (statusChanged) {
-        const { error: statusErr } = await updateIssueStatus(currentIssue.id, newStatus)
-        if (statusErr) throw statusErr
-        statusWasUpdated = true
+        await updateIssueStatus(currentIssue.id, newStatus, caption.trim(), photoUrl)
+        updateSaved = true
         setActiveIssue((current) => ({ ...current, status: newStatus }))
+
+        const { data, error: updatesErr } = await fetchIssueUpdates(currentIssue.id)
+        if (updatesErr) throw updatesErr
+        savedUpdates = data
+        newUpdate = savedUpdates?.[savedUpdates.length - 1]
+        if (!newUpdate) throw new Error('The saved update could not be loaded.')
+      } else {
+        const { data, error: updateErr } = await createIssueUpdate({
+          issue_id: currentIssue.id,
+          user_id: currentUser?.id,
+          author_name: authorName,
+          author_role: authorRole,
+          caption: caption.trim(),
+          photo_url: photoUrl,
+          status_change: null,
+        })
+
+        if (updateErr) throw updateErr
+        newUpdate = data
+        updateSaved = true
       }
-
-      const { data: newUpdate, error: updateErr } = await createIssueUpdate({
-        issue_id: currentIssue.id,
-        user_id: currentUser?.id,
-        author_name: authorName,
-        author_role: authorRole,
-        caption: caption.trim(),
-        photo_url: photoUrl,
-        status_change: statusChanged ? newStatus : null,
-      })
-
-      if (updateErr) throw updateErr
 
       const notifs = []
 
@@ -214,7 +225,8 @@ export default function IssueDetailsModal({
         }
       }
 
-      setUpdates((prev) => [...prev, newUpdate])
+      if (statusChanged) setUpdates(savedUpdates)
+      else setUpdates((prev) => [...prev, newUpdate])
       setCaption('')
       setPhotoFile(null)
       setPhotoPreview(null)
@@ -222,9 +234,15 @@ export default function IssueDetailsModal({
       if (onIssueUpdated) onIssueUpdated()
     } catch (err) {
       console.error('Could not post issue update:', err)
-      setActionError(statusWasUpdated
-        ? 'The status changed, but the progress update could not be saved.'
-        : `Could not post this ${entryLabel}. Please try again.`)
+      if (uploadedPhotoPath && !updateSaved) {
+        try {
+          const { error: cleanupError } = await removeFiles('issue-photos', [uploadedPhotoPath])
+          if (cleanupError) console.error('Could not remove uploaded issue photo:', cleanupError)
+        } catch (cleanupError) {
+          console.error('Could not remove uploaded issue photo:', cleanupError)
+        }
+      }
+      setActionError('Something went wrong')
     } finally {
       setSubmitting(false)
     }

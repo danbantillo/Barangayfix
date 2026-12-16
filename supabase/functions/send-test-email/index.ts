@@ -5,6 +5,11 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
+const EMAIL_RATE_LIMIT_MS = 60_000
+const lastEmailSentAt = new Map<string, number>()
+const RESEND_MAX_RETRIES = 2
+const RESEND_TIMEOUT_MS = 8_000
+const RESEND_RETRY_DELAY_MS = 500
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -60,23 +65,52 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Something went wrong' }, 400)
   }
 
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [email],
-        subject: '[BarangayFix] Test email',
-        html: '<h2>BarangayFix test email</h2><p>This email was sent through the Resend integration test.</p>',
-      }),
-    })
+  const now = Date.now()
+  for (const [userId, sentAt] of lastEmailSentAt) {
+    if (now - sentAt >= EMAIL_RATE_LIMIT_MS) lastEmailSentAt.delete(userId)
+  }
+  const previousSentAt = lastEmailSentAt.get(data.user.id)
+  if (previousSentAt !== undefined && now - previousSentAt < EMAIL_RATE_LIMIT_MS) {
+    return jsonResponse({ error: 'Please try again later.' }, 429)
+  }
+  lastEmailSentAt.set(data.user.id, now)
 
-    if (!response.ok) {
-      console.error('Resend rejected test email:', response.status)
+  try {
+    let response: Response | null = null
+    let lastError: unknown
+    for (let attempt = 1; attempt <= RESEND_MAX_RETRIES + 1; attempt += 1) {
+      response = null
+      try {
+        response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromEmail,
+            to: [email],
+            subject: '[BarangayFix] Test email',
+            html: '<h2>BarangayFix test email</h2><p>This email was sent through the Resend integration test.</p>',
+          }),
+          signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
+        })
+      } catch (error) {
+        lastError = error
+      }
+
+      if (response?.ok || (response && response.status < 500)) break
+      if (response) lastError = new Error(`Resend returned ${response.status}`)
+      if (attempt <= RESEND_MAX_RETRIES) {
+        await new Promise((resolve) => setTimeout(resolve, RESEND_RETRY_DELAY_MS))
+      }
+    }
+
+    if (!response?.ok) {
+      console.error(
+        'Could not send test email:',
+        response ? `Resend returned ${response.status}` : lastError,
+      )
       return jsonResponse({ error: 'Something went wrong' }, 502)
     }
 

@@ -43,11 +43,22 @@ export function fetchAssignedIssues(userId) {
     .order('created_at', { ascending: false })
 }
 
-export function updateIssueStatus(issueId, status) {
-  return supabase
-    .from('issues')
-    .update({ status })
-    .eq('id', issueId)
+export async function updateIssueStatus(issueId, status, comment, photoPath) {
+  if (arguments.length < 3) {
+    return supabase
+      .from('issues')
+      .update({ status })
+      .eq('id', issueId)
+  }
+
+  const result = await supabase.rpc('update_issue_status', {
+    p_issue_id: issueId,
+    p_status: status,
+    p_comment: comment,
+    p_photo_path: photoPath,
+  })
+  if (result.error) throw result.error
+  return result
 }
 
 export function createIssueUpdate(update) {

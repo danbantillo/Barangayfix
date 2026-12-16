@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const MAX_RETRIES = 3
-const REQUEST_TIMEOUT_MS = 5000
+const MAX_RETRIES = 2
+const REQUEST_TIMEOUT_MS = 8000
 const MAX_TITLE_LEN = 150
 const MAX_DESC_LEN = 2000
 const MAX_CATEGORY_LEN = 50
@@ -94,9 +94,10 @@ async function sendNotificationEmail({
 
   let lastError: Error | null = null
 
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
+  for (let attempt = 1; attempt <= MAX_RETRIES + 1; attempt += 1) {
+    let response: Response
     try {
-      const response = await fetch('https://api.resend.com/emails', {
+      response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -105,23 +106,24 @@ async function sendNotificationEmail({
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
-
-      if (response.ok) {
-        return await response.json()
-      }
-
-      const bodyText = await response.text()
-      // Retry only on transient rate-limit or 5xx responses
-      if (response.status !== 429 && response.status < 500) {
-        throw new NonRetryableError(`Email API rejected request (${response.status}): ${bodyText}`)
-      }
-      lastError = new Error(`Email API temporary error (${response.status}): ${bodyText}`)
     } catch (err) {
-      lastError = err instanceof NonRetryableError ? err : new Error('Unknown email request error')
+      lastError = err instanceof Error ? err : new Error('Unknown email request error')
+      if (attempt <= MAX_RETRIES) {
+        await new Promise((resolve) => setTimeout(resolve, 500))
+      }
+      continue
     }
 
-    if (attempt < MAX_RETRIES) {
-      await new Promise((resolve) => setTimeout(resolve, attempt * 500))
+    if (response.ok) {
+      return await response.json()
+    }
+    if (response.status < 500) {
+      throw new NonRetryableError(`Email API rejected request (${response.status})`)
+    }
+
+    lastError = new Error(`Email API temporary error (${response.status})`)
+    if (attempt <= MAX_RETRIES) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
     }
   }
 

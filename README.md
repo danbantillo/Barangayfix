@@ -108,7 +108,7 @@ npm run build
 
 ## Who did what
 
-| Member | GitHub username | Part | PR # |
+| Member name | GitHub username | Part | PR number |
 |---|---|---|---|
 | Anthony Adlawon | daijoubu-desuka | A – App skeleton | #3 |
 | Anthony Adlawon | daijoubu-desuka | B – Supabase and login | #4 |
