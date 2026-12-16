@@ -4,7 +4,7 @@
 
 ## Before starting
 
-1. Sign in as an approved staff/admin and open `/integration-test`. This route is restricted to approved officials; only admins can run the CRUD smoke test.
+1. Sign in as an approved staff/admin and open `/integration-test`. This route is restricted to approved officials; only approved admins can run the CRUD smoke test and daily-summary RPC.
 2. Confirm `send-test-email`, `test-webhook`, and `issue-created-webhook` are deployed, with `RESEND_API_KEY` and `WEBHOOK_SECRET` configured.
 3. For the actual database-trigger demo, confirm `supabase/setup/issue_webhook.sql` has been run with the project's URL and webhook secret. Keep access to the signed-in user's inbox and an approved official's inbox.
 
@@ -12,7 +12,7 @@
 
 1. Confirm the real-email checkbox, then click **Run Resend email**.
 2. Verify the result is marked **Passed**, the HTTP response is successful, and the response body reports `ok: true`. The panel includes a redacted request, response, timestamps, and duration.
-3. Check the signed-in user's inbox for **[BarangayFix] Test email**. The function is rate-limited per user; a successful API response is not proof of inbox delivery.
+3. Check the signed-in user's inbox for **[BarangayFix] Test email**. The persistent database limiter allows one request per user every 60 seconds; a successful API response is not proof of inbox delivery.
 
 ## REST test
 
@@ -27,7 +27,7 @@
 
 ## RPC test
 
-1. Click **Run PostgreSQL RPC**.
+1. As an approved administrator, click **Run Admin daily-summary RPC**.
 2. Verify **Passed**, HTTP status `200`, and `new_users`, `new_reports`, and `pending_verifications` values in the response body.
 
 ## Webhook test and real database trigger

@@ -257,12 +257,15 @@ export default function IntegrationTest({ profile }) {
       },
       run: testCrud,
       disabled: profile?.role !== 'admin',
+      disabledNote: 'Use an administrator test account for temporary CRUD verification.',
     },
     {
       key: 'rpc',
-      label: 'PostgreSQL RPC',
-      description: 'Calls the official-only getDailySummary RPC.',
+      label: 'Admin daily-summary RPC',
+      description: 'Calls getDailySummary, which returns administrative statistics to approved administrators only.',
       run: testRpc,
+      disabled: profile?.role !== 'admin',
+      disabledNote: 'Approved administrator access is required for daily-summary statistics.',
     },
     {
       key: 'webhook',
@@ -328,7 +331,7 @@ export default function IntegrationTest({ profile }) {
 
               {test.disabled && (
                 <p className="integration-note" role="note">
-                  Use an administrator test account for temporary CRUD verification.
+                  {test.disabledNote}
                 </p>
               )}
               {result?.running && <p className="integration-progress" role="status">Request in progress…</p>}

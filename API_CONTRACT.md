@@ -304,8 +304,9 @@ This document lists only the Supabase REST, Storage, Auth, RPC, and Edge Functio
 
 ### 4.4 `getDailySummary`
 * **Method & Path:** `POST /rest/v1/rpc/getDailySummary`
-* **Definition:** `supabase/migration/015_get_daily_summary_rpc.sql`
+* **Definition:** `supabase/migration/025_admin_daily_summary_persistent_email_limit.sql` (replaces the earlier function in migrations 015 and 016)
 * **Caller:** `src/pages/IntegrationTest.jsx`
+* **Authorization:** Approved administrators only. The function raises an authorization error for residents, unapproved users, and staff.
 * **Sample Request:**
   ```json
   {}
@@ -318,6 +319,13 @@ This document lists only the Supabase REST, Storage, Auth, RPC, and Edge Functio
     "pending_verifications": 1
   }
   ```
+
+### 4.5 `consume_email_test_rate_limit`
+* **Method & Path:** `POST /rest/v1/rpc/consume_email_test_rate_limit`
+* **Definition:** `supabase/migration/025_admin_daily_summary_persistent_email_limit.sql`
+* **Intended caller:** `send-test-email` Edge Function. Authenticated users can invoke the RPC, but it derives the caller ID from `auth.uid()` and can reserve only that user's quota. The backing table has no client grants.
+* **Sample Request:** `{}`.
+* **Response:** `true` when the request reserves the caller's one-per-60-second slot; `false` when the caller is still rate-limited.
 
 ---
 
@@ -364,7 +372,7 @@ This document lists only the Supabase REST, Storage, Auth, RPC, and Edge Functio
 * **Implementation:** `supabase/functions/send-test-email/index.ts`
 * **Caller:** `src/pages/IntegrationTest.jsx` through `src/services/integrations.js`
 * **Authentication:** Supabase user JWT; the function sends only to that user's email address.
-* **Request body:** `{}`. This sends a real email and is rate-limited per user in the Edge Function process.
+* **Request body:** `{}`. This sends a real email and is rate-limited to one request per user per 60 seconds by the persistent `consume_email_test_rate_limit` database function.
 * **Success response (`200 OK`):**
   ```json
   {

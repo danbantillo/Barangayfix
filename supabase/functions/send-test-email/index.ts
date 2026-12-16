@@ -5,18 +5,21 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
-const EMAIL_RATE_LIMIT_MS = 60_000
-const lastEmailSentAt = new Map<string, number>()
 const RESEND_MAX_RETRIES = 2
 const RESEND_TIMEOUT_MS = 8_000
 const RESEND_RETRY_DELAY_MS = 500
 
-function jsonResponse(body: Record<string, unknown>, status = 200) {
+function jsonResponse(
+  body: Record<string, unknown>,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       ...corsHeaders,
       'Content-Type': 'application/json',
+      ...extraHeaders,
     },
   })
 }
@@ -79,6 +82,7 @@ Deno.serve(async (req: Request) => {
 
   const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
   })
   const { data, error } = await supabase.auth.getUser(token)
 
@@ -93,15 +97,18 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Something went wrong' }, 400)
   }
 
-  const now = Date.now()
-  for (const [userId, sentAt] of lastEmailSentAt) {
-    if (now - sentAt >= EMAIL_RATE_LIMIT_MS) lastEmailSentAt.delete(userId)
+  const { data: allowed, error: rateLimitError } = await supabase.rpc('consume_email_test_rate_limit')
+  if (rateLimitError) {
+    console.error('Could not reserve the persistent email-test rate limit:', rateLimitError)
+    return jsonResponse({ ok: false, error: 'Could not verify the email-test rate limit' }, 500)
   }
-  const previousSentAt = lastEmailSentAt.get(data.user.id)
-  if (previousSentAt !== undefined && now - previousSentAt < EMAIL_RATE_LIMIT_MS) {
-    return jsonResponse({ error: 'Please try again later.' }, 429)
+  if (!allowed) {
+    return jsonResponse(
+      { ok: false, error: 'Please wait at least 60 seconds before sending another test email.', retryAfterSeconds: 60 },
+      429,
+      { 'Retry-After': '60' },
+    )
   }
-  lastEmailSentAt.set(data.user.id, now)
 
   const emailPayload = {
     from: fromEmail,

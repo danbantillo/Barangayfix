@@ -95,12 +95,15 @@ Never put a service-role or third-party secret in a `VITE_*` variable. `vite.con
    21. `supabase/migration/022_complete_crud_authorization.sql`
    22. `supabase/migration/023_private_issue_photos.sql`
    23. `supabase/migration/024_restrict_staff_report_updates.sql`
+   24. `supabase/migration/025_admin_daily_summary_persistent_email_limit.sql`
 
    `003-fix_safe_rerun.sql` is a repair script, not a regular migration; use it only if migration 003 fails with an existing-policy error. `004_make_admin.sql` is a one-time operator template, not a regular migration; follow the first-admin setup below after creating the account and profile.
 
    Migration 023 makes issue photos private, converts existing progress-photo URLs to storage paths, and limits signed photo access to approved report owners and barangay officials.
 
    Migration 024 restricts direct report updates to administrators or the approved staff member assigned to that report.
+
+   Migration 025 limits daily summary statistics to approved administrators and makes the test-email cooldown persistent across Edge Function instances.
 4. Configure the required Edge Function secret names above, then link the Supabase project and deploy the functions:
    ```powershell
    npx supabase login

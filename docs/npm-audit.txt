@@ -1,9 +1,16 @@
 Audit date: 2026-12-17
 
+An initial fresh-clone install exposed one critical Vite advisory (`8.3.5`, GHSA-p4f5-76q4-ffq7). `npm audit fix` updated the lockfile within the declared `^8.3.4` range to Vite `8.4.4` and refreshed compatible transitive dependencies.
+
 === npm audit ===
 Command: npm audit
 Result: found 0 vulnerabilities
 Exit code: 0
+
+=== Fresh-clone setup ===
+Command: npm ci
+Result: passed after the lockfile update; a temporary clone of the actual GitHub repository was overlaid with the current worktree and cleaned up after validation.
+Fresh-clone `npm run lint` and `npm run build`: passed.
 
 === npm run lint ===
 Command: npm run lint
@@ -12,11 +19,11 @@ Exit code: 0
 
 === npm run build ===
 Command: npm run build
-vite v8.3.5 building client environment for production...
+vite v8.4.4 building client environment for production...
 99 modules transformed.
 dist/index.html                   0.94 kB │ gzip:  0.52 kB
 dist/assets/index-BuTqHU71.css   77.11 kB │ gzip: 15.03 kB
-dist/assets/index-lZuooAtx.js   261.64 kB │ gzip: 83.56 kB
+dist/assets/index-DaK4Abeg.js   259.76 kB │ gzip: 82.78 kB
 Result: completed successfully with no large-chunk warning.
 Exit code: 0
 
