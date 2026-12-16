@@ -1,19 +1,19 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
+import { getSession } from '../services/auth'
+import { sendTestEmail } from '../services/integrations'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
 export default function IntegrationTest({ user }) {
   const navigate = useNavigate()
-  const [otpEmail, setOtpEmail] = useState(user?.email || '')
   const [webhookSecret, setWebhookSecret] = useState('')
   const [busyKey, setBusyKey] = useState('')
   const [results, setResults] = useState({})
 
   async function getAccessToken() {
-    const { data, error } = await supabase.auth.getSession()
+    const { data, error } = await getSession()
     if (error) throw error
     const token = data.session?.access_token
     if (!token) throw new Error('No active session token. Please sign in again.')
@@ -44,14 +44,9 @@ export default function IntegrationTest({ user }) {
     }
   }
 
-  function testThirdPartyOtp() {
-    return runTest('otp', async () => {
-      const targetEmail = otpEmail.trim()
-      if (!targetEmail) throw new Error('Enter an email address first.')
-      const { data, error } = await supabase.auth.signInWithOtp({
-        email: targetEmail,
-        options: { shouldCreateUser: false },
-      })
+  function testThirdParty() {
+    return runTest('third-party', async () => {
+      const { data, error } = await sendTestEmail()
       return { data, error }
     })
   }
@@ -88,35 +83,6 @@ export default function IntegrationTest({ user }) {
     })
   }
 
-  function testGraphql() {
-    return runTest('graphql', async () => {
-      const token = await getAccessToken()
-      const query = `
-        query {
-          issuesCollection(first: 3) {
-            edges {
-              node {
-                id
-                title
-                status
-              }
-            }
-          }
-        }
-      `
-      const response = await fetch(`${supabaseUrl}/graphql/v1`, {
-        method: 'POST',
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ query }),
-      })
-      return readRawResponse(response)
-    })
-  }
-
   function testWebhook() {
     return runTest('webhook', async () => {
       const headers = { 'Content-Type': 'application/json' }
@@ -143,10 +109,9 @@ export default function IntegrationTest({ user }) {
   }
 
   const tests = [
-    { key: 'otp', label: 'Third-party (email OTP)', run: testThirdPartyOtp },
+    { key: 'third-party', label: 'Third-party', run: testThirdParty },
     { key: 'rest', label: 'REST', run: testRest },
     { key: 'rpc', label: 'RPC', run: testRpc },
-    { key: 'graphql', label: 'GraphQL', run: testGraphql },
     { key: 'webhook', label: 'Webhook', run: testWebhook },
   ]
 
@@ -160,16 +125,6 @@ export default function IntegrationTest({ user }) {
       </div>
 
       <div style={{ display: 'grid', gap: 10, marginBottom: 20 }}>
-        <label style={{ display: 'grid', gap: 4 }}>
-          <span>Email for OTP test</span>
-          <input
-            type="email"
-            value={otpEmail}
-            onChange={(e) => setOtpEmail(e.target.value)}
-            placeholder="user@email.com"
-            style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 4 }}
-          />
-        </label>
         <label style={{ display: 'grid', gap: 4 }}>
           <span>Webhook secret header (optional — leave blank to test 401)</span>
           <input

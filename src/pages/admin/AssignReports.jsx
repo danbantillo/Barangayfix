@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../../lib/supabase'
+import { fetchAllIssues, updateIssueStatus } from '../../services/issues'
+import { fetchStaffDirectory } from '../../services/staff'
+import { assignIssue } from '../../services/admin'
+import { createIssueNotification } from '../../services/notifications'
 
 // AssignReports.jsx — admin only
 // Lists all community reports. Admin can assign a staff/officer,
@@ -22,16 +25,15 @@ export default function AssignReports({ onOpenIssue }) {
   async function fetchData() {
     setStatus('loading')
     const [rRes, sRes] = await Promise.all([
-      supabase.from('issues')
-        .select('*')
-        .order('created_at', { ascending: false }),
-      supabase.from('staff_directory')
-        .select('id, full_name, role'),
+      fetchAllIssues(),
+      fetchStaffDirectory(),
     ])
 
     if (rRes.error || sRes.error) {
       setStatus('error')
-      setErrorMsg(rRes.error?.message || sRes.error?.message)
+      const error = rRes.error || sRes.error
+      console.error('Could not load reports or staff:', error)
+      setErrorMsg('Something went wrong')
       return
     }
     setReports(rRes.data)
@@ -43,16 +45,12 @@ export default function AssignReports({ onOpenIssue }) {
     setActionError('')
     setSavingId(reportId)
     const newStatus = staffId ? 'In Progress' : 'Pending'
-    const { error } = await supabase.rpc('admin_assign_issue', {
-      target_issue_id: reportId,
-      target_staff_id: staffId || null,
-      new_status: newStatus,
-    })
+    const { error } = await assignIssue(reportId, staffId || null, newStatus)
 
     setSavingId(null)
     if (error) {
       console.error('Could not assign report:', error)
-      setActionError('Could not assign this report. Please try again or contact the system administrator.')
+      setActionError('Something went wrong')
     } else {
       const found = reports.find((x) => x.id === reportId)
       const staffObj = staff.find((s) => s.id === staffId)
@@ -83,18 +81,13 @@ export default function AssignReports({ onOpenIssue }) {
       if (notifs.length > 0) {
         try {
           const results = await Promise.all(notifs.map((notification) =>
-            supabase.rpc('create_issue_notification', {
-              target_user_id: notification.user_id,
-              notification_title: notification.title,
-              notification_message: notification.message,
-              target_issue_id: notification.issue_id,
-            })
+            createIssueNotification(notification)
           ))
           const error = results.find((result) => result.error)?.error
           if (error) throw error
         } catch (error) {
           console.error('Assignment saved, but notifications could not be sent:', error)
-          setActionError('Assignment saved, but its notifications could not be sent.')
+          setActionError('Something went wrong')
         }
       }
 
@@ -110,14 +103,12 @@ export default function AssignReports({ onOpenIssue }) {
   async function updateStatus(reportId, newStatus) {
     setActionError('')
     setSavingId(reportId)
-    const { error } = await supabase.from('issues')
-      .update({ status: newStatus })
-      .eq('id', reportId)
+    const { error } = await updateIssueStatus(reportId, newStatus)
 
     setSavingId(null)
     if (error) {
       console.error('Could not update report status:', error)
-      setActionError('Could not update this report. Please try again.')
+      setActionError('Something went wrong')
     } else {
       setReports((prev) =>
         prev.map((r) => r.id === reportId ? { ...r, status: newStatus } : r)
@@ -197,7 +188,7 @@ export default function AssignReports({ onOpenIssue }) {
       {status === 'loading' && <p className="loading-state">Loading reports…</p>}
       {status === 'error' && (
         <div className="alert-error">
-          Could not load data: {errorMsg}
+          {errorMsg}
           <button className="alert-link" onClick={fetchData}>Try again</button>
         </div>
       )}

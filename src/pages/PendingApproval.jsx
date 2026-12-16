@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { signOut } from '../services/auth'
+import { resubmitProof } from '../services/admin'
+import { uploadProof } from '../services/storage'
 import './Login.css'
 
 const proofExtensions = {
@@ -59,12 +61,10 @@ export default function PendingApproval({
     try {
       const extension = proofExtensions[proofFile.type]
       const path = `${user.id}/proof-${Date.now()}.${extension}`
-      const { error: uploadError } = await supabase.storage
-        .from('proofs')
-        .upload(path, proofFile, { upsert: true })
+      const { error: uploadError } = await uploadProof(path, proofFile)
       if (uploadError) throw uploadError
 
-      const { error } = await supabase.rpc('resubmit_proof', { new_proof_path: path })
+      const { error } = await resubmitProof(path)
       if (error) throw error
 
       setProofFile(null)
@@ -208,7 +208,7 @@ export default function PendingApproval({
         {/* Sign out */}
         <button
           className="lp-pending-signout"
-          onClick={() => supabase.auth.signOut()}
+          onClick={() => signOut()}
         >
           Sign out
         </button>

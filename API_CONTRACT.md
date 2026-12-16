@@ -1,6 +1,6 @@
 # BarangayFix API Contract
 
-This document lists only the Supabase REST, Storage, Auth, RPC, GraphQL, and Edge Function webhook endpoints actually implemented or called in this repository.
+This document lists only the Supabase REST, Storage, Auth, RPC, and Edge Function webhook endpoints actually implemented or called in this repository.
 
 **Base URL:** `<VITE_SUPABASE_URL>`  
 **Common Headers (authenticated requests):**
@@ -315,38 +315,6 @@ This document lists only the Supabase REST, Storage, Auth, RPC, GraphQL, and Edg
     "new_users": 2,
     "new_reports": 4,
     "pending_verifications": 1
-  }
-  ```
-
----
-
-## 5. GraphQL Endpoint
-
-### 5.1 List Issues (`issuesCollection`)
-* **Method & Path:** `POST /graphql/v1`
-* **Caller:** `src/pages/IntegrationTest.jsx`
-* **Sample Request:**
-  ```json
-  {
-    "query": "query { issuesCollection(first: 3) { edges { node { id title status } } } }"
-  }
-  ```
-* **Sample Response (`200 OK`):**
-  ```json
-  {
-    "data": {
-      "issuesCollection": {
-        "edges": [
-          {
-            "node": {
-              "id": "12",
-              "title": "Broken streetlight near Purok 4",
-              "status": "Pending"
-            }
-          }
-        ]
-      }
-    }
   }
   ```
 

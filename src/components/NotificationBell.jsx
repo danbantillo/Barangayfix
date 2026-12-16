@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import {
+  fetchNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../services/notifications'
 
 function BellIcon({ className }) {
   return (
@@ -48,12 +52,7 @@ export default function NotificationBell({ user, onSelectIssue }) {
   const fetchNotifications = useCallback(async () => {
     if (!userId) return
     try {
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(20)
+      const { data, error } = await fetchNotifications(userId)
 
       if (error) throw error
       if (!data) return
@@ -77,7 +76,7 @@ export default function NotificationBell({ user, onSelectIssue }) {
 
   const markAsRead = useCallback(async (id) => {
     try {
-      const { error } = await supabase.from('notifications').update({ read: true }).eq('id', id)
+      const { error } = await markNotificationRead(id)
       if (error) throw error
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, read: true } : n))
@@ -91,7 +90,7 @@ export default function NotificationBell({ user, onSelectIssue }) {
 
   const markAllAsRead = useCallback(async () => {
     try {
-      const { error } = await supabase.from('notifications').update({ read: true }).eq('user_id', userId)
+      const { error } = await markAllNotificationsRead(userId)
       if (error) throw error
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
       setErrorMessage('')

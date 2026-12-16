@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { fetchAllIssues } from '../services/issues'
 
 // CommunityBoard.jsx
 // Shows ALL reports from all residents, with filter controls.
@@ -18,10 +18,7 @@ export default function CommunityBoard({ goTo, onOpenIssue }) {
   const [categoryFilter, setCategoryFilter] = useState('All')
 
   const loadAllReports = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('issues')
-      .select('*')
-      .order('created_at', { ascending: false }) // newest first
+    const { data, error } = await fetchAllIssues()
 
     if (error) throw error
     return data || []

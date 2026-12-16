@@ -1,7 +1,17 @@
 import { Fragment, useEffect, useState } from 'react'
 import BrandMark from '../components/BrandMark'
 import { verifyProofFile } from '../lib/imageVerification'
-import { supabase } from '../lib/supabase'
+import {
+  signInWithPassword,
+  signOut,
+  signUp,
+  signInWithOtp,
+  verifyOtp,
+  resendOtp,
+  getSession,
+} from '../services/auth'
+import { updateRegisteredProfile } from '../services/profiles'
+import { getPublicUrl, uploadFile as uploadStorageFile } from '../services/storage'
 import './Login.css'
 
 // Register.jsx — resident registration and staff applications for Brgy. Ampayon
@@ -158,10 +168,10 @@ export default function Register({
       'application/pdf': 'pdf',
     }[file.type]
     const path = `${userId}/${suffix}.${ext}`
-    const { error: uploadError } = await supabase.storage.from(bucket).upload(path, file, { upsert: true })
+    const { error: uploadError } = await uploadStorageFile(bucket, path, file)
     if (uploadError) throw new Error(`Upload failed (${bucket}): ${uploadError.message}`)
     if (bucket === 'avatars') {
-      const { data } = supabase.storage.from(bucket).getPublicUrl(path)
+      const { data } = getPublicUrl(bucket, path)
       return data.publicUrl
     }
     return path
@@ -204,14 +214,10 @@ export default function Register({
     let accountCreated = false
 
     try {
-      const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
-        email: normalizedEmail,
-        password,
-        options: {
-          data: {
-            full_name: normalizedName,
-            requested_role: applicationRole,
-          },
+      const { data: signUpData, error: signUpErr } = await signUp(normalizedEmail, password, {
+        data: {
+          full_name: normalizedName,
+          requested_role: applicationRole,
         },
       })
       if (signUpErr) {
@@ -232,11 +238,8 @@ export default function Register({
 
       if (signUpData.session) {
         // Confirm-email is disabled in project settings; force an explicit email OTP check.
-        await supabase.auth.signOut()
-        const { error: otpErr } = await supabase.auth.signInWithOtp({
-          email: normalizedEmail,
-          options: { shouldCreateUser: false },
-        })
+        await signOut()
+        const { error: otpErr } = await signInWithOtp(normalizedEmail, { shouldCreateUser: false })
         if (otpErr) throw new Error(otpErr.message)
         setOtpType('email')
       } else {
@@ -248,7 +251,7 @@ export default function Register({
       setInfo(`We sent a 6-digit verification code to ${normalizedEmail}.`)
       setStep(2)
     } catch (err) {
-      setError(err?.userMessage ?? friendlyError(err, 'Could not start registration. Please try again.'))
+      setError(err?.userMessage ?? friendlyError(err, 'Something went wrong'))
       if (!accountCreated) onRegistrationComplete?.()
     } finally {
       setBusy(false)
@@ -269,14 +272,10 @@ export default function Register({
 
     setBusy(true)
     try {
-      const { data, error: verifyErr } = await supabase.auth.verifyOtp({
-        email: registeredEmail,
-        token: cleanCode,
-        type: otpType,
-      })
+      const { data, error: verifyErr } = await verifyOtp(registeredEmail, cleanCode, otpType)
       if (verifyErr) throw new Error(verifyErr.message)
 
-      const verifiedSession = data.session || (await supabase.auth.getSession()).data.session
+      const verifiedSession = data.session || (await getSession()).data.session
       if (!verifiedSession || verifiedSession.user.id !== registeredUserId) {
         throw knownError('Email verification succeeded, but we could not start your session. Please sign in and complete setup.')
       }
@@ -285,7 +284,7 @@ export default function Register({
       setOtpCode('')
       setStep(3)
     } catch (err) {
-      setError(err?.userMessage ?? friendlyError(err, 'That code is invalid or expired. Request a new code and try again.'))
+      setError(err?.userMessage ?? friendlyError(err, 'Something went wrong'))
     } finally {
       setBusy(false)
     }
@@ -299,23 +298,17 @@ export default function Register({
 
     try {
       if (otpType === 'signup') {
-        const { error: resendErr } = await supabase.auth.resend({
-          type: 'signup',
-          email: registeredEmail,
-        })
+        const { error: resendErr } = await resendOtp('signup', registeredEmail)
         if (resendErr) throw new Error(resendErr.message)
       } else {
-        const { error: otpErr } = await supabase.auth.signInWithOtp({
-          email: registeredEmail,
-          options: { shouldCreateUser: false },
-        })
+        const { error: otpErr } = await signInWithOtp(registeredEmail, { shouldCreateUser: false })
         if (otpErr) throw new Error(otpErr.message)
       }
 
       setResendCooldown(60)
       setInfo(`A new verification code was sent to ${registeredEmail}.`)
     } catch (err) {
-      setError(err?.userMessage ?? friendlyError(err, 'Could not resend the code. Please wait a moment and try again.'))
+      setError(err?.userMessage ?? friendlyError(err, 'Something went wrong'))
     } finally {
       setBusy(false)
     }
@@ -363,15 +356,12 @@ export default function Register({
         throw knownError(validation.reason)
       }
 
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+      const { data: sessionData, error: sessionError } = await getSession()
       if (sessionError) throw sessionError
 
       let activeSession = sessionData.session
       if (activeSession?.user.id !== registeredUserId) {
-        const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-          email: registeredEmail,
-          password,
-        })
+        const { data: signInData, error: signInError } = await signInWithPassword(registeredEmail, password)
         if (signInError) throw new Error(signInError.message)
         activeSession = signInData.session
       }
@@ -387,25 +377,20 @@ export default function Register({
 
       const proofUrl = await uploadFile('proofs', registeredUserId, proofFile, 'proof')
 
-      const { data: savedProfile, error: profileErr } = await supabase
-        .from('profiles')
-        .update({
-          full_name: fullName.trim(),
-          address: applicationRole === 'resident'
-            ? 'Brgy. Ampayon, Butuan City, Agusan del Norte'
-            : '',
-          avatar_url: avatarUrl,
-          proof_url: proofUrl,
-        })
-        .eq('id', registeredUserId)
-        .select('id')
-        .maybeSingle()
+      const { data: savedProfile, error: profileErr } = await updateRegisteredProfile(registeredUserId, {
+        full_name: fullName.trim(),
+        address: applicationRole === 'resident'
+          ? 'Brgy. Ampayon, Butuan City, Agusan del Norte'
+          : '',
+        avatar_url: avatarUrl,
+        proof_url: proofUrl,
+      })
       if (profileErr) throw new Error(profileErr.message)
       if (!savedProfile) throw knownError('Your profile was not created. Please contact an administrator.')
 
       setStep(5)
     } catch (err) {
-      setError(err?.userMessage ?? friendlyError(err, 'Could not submit your registration. Please try again.'))
+      setError(err?.userMessage ?? friendlyError(err, 'Something went wrong'))
     } finally {
       setBusy(false)
     }

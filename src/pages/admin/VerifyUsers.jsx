@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { PROFILE_COLUMNS } from '../../lib/profileColumns'
-import { supabase } from '../../lib/supabase'
+import { fetchAllProfiles } from '../../services/profiles'
+import { deleteRejectedApplicant, updateProfile } from '../../services/admin'
+import { createSignedUrl, listFiles, removeFiles } from '../../services/storage'
 
 // VerifyUsers.jsx  —  Admin only
 // Shows all resident profiles with their photo, address, and proof document.
@@ -20,14 +22,12 @@ export default function VerifyUsers() {
   // ── Fetch ALL profiles (admin policy allows this after migration 005) ────────
   async function fetchProfiles() {
     setStatus('loading')
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(PROFILE_COLUMNS)
-      .order('created_at', { ascending: false })
+    const { data, error } = await fetchAllProfiles(PROFILE_COLUMNS)
 
     if (error) {
       setStatus('error')
-      setErrorMsg(error.message)
+      console.error('Could not load profiles:', error)
+      setErrorMsg('Something went wrong')
     } else {
       setProfiles(data || [])
       setStatus('ready')
@@ -41,14 +41,11 @@ export default function VerifyUsers() {
       ? 'staff'
       : null
     const roleToSave = newStatus === 'approved' ? approvedRole : 'resident'
-    const { error } = await supabase.rpc('admin_update_profile', {
-      target_profile_id: profileId,
-      new_role: roleToSave,
-      new_verification_status: newStatus,
-    })
+    const { error } = await updateProfile(profileId, roleToSave, newStatus)
 
     if (error) {
-      alert('Update failed: ' + error.message)
+      console.error('Profile verification update failed:', error)
+      alert('Something went wrong')
     } else {
       setProfiles((prev) =>
         prev.map((p) => p.id === profileId
@@ -64,14 +61,11 @@ export default function VerifyUsers() {
 
   // ── Change role (resident / staff / admin) ───────────────────────────────────
   async function setRole(profileId, newRole) {
-    const { error } = await supabase.rpc('admin_update_profile', {
-      target_profile_id: profileId,
-      new_role: newRole,
-      new_verification_status: null,
-    })
+    const { error } = await updateProfile(profileId, newRole, null)
 
     if (error) {
-      alert('Role update failed: ' + error.message)
+      console.error('Profile role update failed:', error)
+      alert('Something went wrong')
     } else {
       setProfiles((prev) =>
         prev.map((p) => p.id === profileId ? { ...p, role: newRole } : p)
@@ -84,19 +78,19 @@ export default function VerifyUsers() {
     setDeletingId(profile.id)
     try {
       for (const bucket of ['proofs', 'avatars']) {
-        const { data: files, error: listError } = await supabase.storage.from(bucket).list(profile.id)
+        const { data: files, error: listError } = await listFiles(bucket, profile.id)
         if (listError) throw listError
         if (files?.length) {
-          const { error: removeError } = await supabase.storage.from(bucket).remove(files.map((f) => `${profile.id}/${f.name}`))
+          const { error: removeError } = await removeFiles(bucket, files.map((f) => `${profile.id}/${f.name}`))
           if (removeError) throw removeError
         }
       }
-      const { error } = await supabase.rpc('delete_rejected_applicant', { target_id: profile.id })
+      const { error } = await deleteRejectedApplicant(profile.id)
       if (error) throw error
       setProfiles((prev) => prev.filter((p) => p.id !== profile.id))
     } catch (err) {
       console.error('Could not delete applicant:', err)
-      window.alert('Could not delete this applicant. Please try again.')
+      window.alert('Something went wrong')
     } finally {
       setDeletingId(null)
     }
@@ -110,11 +104,9 @@ export default function VerifyUsers() {
     let url = profile.proof_url
     if (!url.startsWith('http')) {
       // Private bucket → need a signed URL
-      const { data, error } = await supabase.storage
-        .from('proofs')
-        .createSignedUrl(profile.proof_url, 120)
+      const { data, error } = await createSignedUrl('proofs', profile.proof_url, 120)
 
-      if (error) { alert('Could not load proof: ' + error.message); setProofBusy(null); return }
+      if (error) { console.error('Could not load proof:', error); alert('Something went wrong'); setProofBusy(null); return }
       url = data.signedUrl
     }
 
@@ -168,7 +160,7 @@ export default function VerifyUsers() {
       {status === 'loading' && <p className="loading-state">Loading profiles…</p>}
       {status === 'error'   && (
         <div className="alert-error">
-          Could not load profiles: {errorMsg}
+          {errorMsg}
           <button className="alert-link" onClick={fetchProfiles}>Try again</button>
         </div>
       )}

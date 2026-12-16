@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { createIssue } from '../services/issues'
+import { getPublicUrl, removeFiles, uploadIssuePhoto } from '../services/storage'
 
 // ReportIssue.jsx
 // Lets a logged-in user submit a new barangay issue (with an optional photo).
@@ -73,13 +74,11 @@ export default function ReportIssue({ user, goTo }) {
       if (photo) {
         // We build the file name ourselves; the original name is never trusted
         photoPath = `${user.id}/${crypto.randomUUID()}.${ALLOWED_TYPES[photo.type]}`
-        const { error: uploadError } = await supabase.storage
-          .from('issue-photos')
-          .upload(photoPath, photo, { contentType: photo.type })
+        const { error: uploadError } = await uploadIssuePhoto(photoPath, photo, photo.type)
         if (uploadError) throw uploadError
       }
 
-      const { error } = await supabase.from('issues').insert({
+      const { error } = await createIssue({
         title: form.title.trim(),
         description: form.description.trim(),
         location: form.location.trim(),
@@ -90,7 +89,7 @@ export default function ReportIssue({ user, goTo }) {
       })
       if (error) {
         // Don't leave an orphaned photo if the row could not be saved
-        if (photoPath) await supabase.storage.from('issue-photos').remove([photoPath])
+        if (photoPath) await removeFiles('issue-photos', [photoPath])
         throw error
       }
 

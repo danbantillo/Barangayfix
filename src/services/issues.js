@@ -1,0 +1,83 @@
+import { supabase } from '../lib/supabase'
+
+export function fetchIssueDetails(issueId) {
+  return supabase.from('issues').select('*').eq('id', issueId).maybeSingle()
+}
+
+export function fetchIssueUpdates(issueId) {
+  return supabase
+    .from('issue_updates')
+    .select('*')
+    .eq('issue_id', issueId)
+    .order('created_at', { ascending: true })
+}
+
+export function fetchAllIssues() {
+  return supabase
+    .from('issues')
+    .select('*')
+    .order('created_at', { ascending: false })
+}
+
+export function fetchRecentIssues(limit) {
+  return supabase
+    .from('issues')
+    .select('id, title, category, status, location, created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit)
+}
+
+export function countIssues(status) {
+  let query = supabase
+    .from('issues')
+    .select('id', { count: 'exact', head: true })
+  if (status) query = query.eq('status', status)
+  return query
+}
+
+export function fetchAssignedIssues(userId) {
+  return supabase
+    .from('issues')
+    .select('*')
+    .eq('assigned_to', userId)
+    .order('created_at', { ascending: false })
+}
+
+export function updateIssueStatus(issueId, status) {
+  return supabase
+    .from('issues')
+    .update({ status })
+    .eq('id', issueId)
+}
+
+export function createIssueUpdate(update) {
+  return supabase
+    .from('issue_updates')
+    .insert(update)
+    .select()
+    .single()
+}
+
+export function createIssue(issue) {
+  return supabase
+    .from('issues')
+    .insert(issue)
+}
+
+export function fetchMyIssues(userId) {
+  return supabase
+    .from('issues')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+}
+
+export function deleteMyIssue(issueId, userId) {
+  return supabase
+    .from('issues')
+    .delete()
+    .eq('id', issueId)
+    .eq('user_id', userId)
+    .select('id')
+    .maybeSingle()
+}

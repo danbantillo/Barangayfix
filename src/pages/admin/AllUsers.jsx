@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { PROFILE_COLUMNS } from '../../lib/profileColumns'
-import { supabase } from '../../lib/supabase'
+import { fetchAllProfiles } from '../../services/profiles'
+import { updateProfile } from '../../services/admin'
 
 // AllUsers.jsx — admin only
 // Searchable, filterable table of all registered users.
@@ -18,36 +19,35 @@ export default function AllUsers() {
 
   async function fetchAll() {
     setStatus('loading')
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(PROFILE_COLUMNS)
-      .order('created_at', { ascending: false })
+    const { data, error } = await fetchAllProfiles(PROFILE_COLUMNS)
 
-    if (error) { setStatus('error'); setErrorMsg(error.message) }
+    if (error) {
+      console.error('Could not load users:', error)
+      setStatus('error')
+      setErrorMsg('Something went wrong')
+    }
     else        { setProfiles(data || []); setStatus('ready') }
   }
 
   async function changeRole(id, newRole) {
     setSavingId(id)
-    const { error } = await supabase.rpc('admin_update_profile', {
-      target_profile_id: id,
-      new_role: newRole,
-      new_verification_status: null,
-    })
+    const { error } = await updateProfile(id, newRole, null)
     setSavingId(null)
-    if (error) alert('Failed to update role: ' + error.message)
+    if (error) {
+      console.error('Failed to update role:', error)
+      alert('Something went wrong')
+    }
     else setProfiles((prev) => prev.map((p) => p.id === id ? { ...p, role: newRole } : p))
   }
 
   async function changeStatus(id, newStatus) {
     setSavingId(id)
-    const { error } = await supabase.rpc('admin_update_profile', {
-      target_profile_id: id,
-      new_role: null,
-      new_verification_status: newStatus,
-    })
+    const { error } = await updateProfile(id, null, newStatus)
     setSavingId(null)
-    if (error) alert('Failed to update status: ' + error.message)
+    if (error) {
+      console.error('Failed to update status:', error)
+      alert('Something went wrong')
+    }
     else setProfiles((prev) => prev.map((p) => p.id === id ? { ...p, verification_status: newStatus } : p))
   }
 
@@ -111,7 +111,7 @@ export default function AllUsers() {
       {status === 'loading' && <p className="loading-state">Loading users…</p>}
       {status === 'error' && (
         <div className="alert-error">
-          Could not load users: {errorMsg}
+          {errorMsg}
           <button className="alert-link" onClick={fetchAll}>Try again</button>
         </div>
       )}

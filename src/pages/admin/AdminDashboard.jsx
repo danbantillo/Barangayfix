@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase } from '../../lib/supabase'
+import { fetchDashboardProfiles } from '../../services/profiles'
+import { countIssues, fetchRecentIssues } from '../../services/issues'
 
 // AdminDashboard.jsx — admin overview
 // Shows live stats + pending verification count + recent reports.
@@ -12,12 +13,12 @@ export default function AdminDashboard({ goTo }) {
 
   const loadDashboard = useCallback(async () => {
     const [profRes, issueRes, totalRes, pendingRes, progressRes, resolvedRes] = await Promise.all([
-      supabase.from('profiles').select('id, verification_status, role'),
-      supabase.from('issues').select('id, title, category, status, location, created_at').order('created_at', { ascending: false }).limit(6),
-      supabase.from('issues').select('id', { count: 'exact', head: true }),
-      supabase.from('issues').select('id', { count: 'exact', head: true }).eq('status', 'Pending'),
-      supabase.from('issues').select('id', { count: 'exact', head: true }).eq('status', 'In Progress'),
-      supabase.from('issues').select('id', { count: 'exact', head: true }).eq('status', 'Resolved'),
+      fetchDashboardProfiles(),
+      fetchRecentIssues(6),
+      countIssues(),
+      countIssues('Pending'),
+      countIssues('In Progress'),
+      countIssues('Resolved'),
     ])
     if (profRes.error) throw profRes.error
     if (issueRes.error) throw issueRes.error

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { updateRegisteredProfile } from '../services/profiles'
+import { getPublicUrl, uploadAvatar } from '../services/storage'
 
 const avatarExtensions = {
   'image/jpeg': 'jpg',
@@ -67,26 +68,19 @@ export default function ProfileSettings({ user, profile, onProfileUpdated }) {
       if (avatarFile) {
         const extension = avatarExtensions[avatarFile.type]
         const path = `${user.id}/profile-${Date.now()}.${extension}`
-        const { error: uploadError } = await supabase.storage
-          .from('avatars')
-          .upload(path, avatarFile, { upsert: true })
+        const { error: uploadError } = await uploadAvatar(path, avatarFile)
         if (uploadError) throw uploadError
 
-        avatarUrl = supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl
+        avatarUrl = getPublicUrl('avatars', path).data.publicUrl
       } else if (removeAvatar) {
         avatarUrl = null
       }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .update({
-          full_name: normalizedName,
-          address: normalizedAddress,
-          avatar_url: avatarUrl,
-        })
-        .eq('id', user.id)
-        .select('id')
-        .maybeSingle()
+      const { data, error } = await updateRegisteredProfile(user.id, {
+        full_name: normalizedName,
+        address: normalizedAddress,
+        avatar_url: avatarUrl,
+      })
 
       if (error) throw error
       if (!data) throw new Error('Your profile could not be updated.')

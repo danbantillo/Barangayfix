@@ -88,6 +88,7 @@ REVOKE ALL ON public.notifications FROM PUBLIC, anon, authenticated;
 
 -- ─── 3. ISSUES TABLE: STRICT OWNER / OFFICIAL RLS, COLUMN GRANTS, TRIGGER ────
 GRANT SELECT, INSERT, DELETE ON public.issues TO authenticated;
+ALTER TABLE public.issues ADD COLUMN IF NOT EXISTS photo_path TEXT;
 GRANT UPDATE (title, description, location, category, photo_path, status)
   ON public.issues TO authenticated;
 

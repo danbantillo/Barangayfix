@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase } from '../../lib/supabase'
+import { fetchAssignedIssues } from '../../services/issues'
 
 // OfficerAssigned.jsx
 // View for Barangay Officials & Staff to see issues specifically assigned to them,
@@ -12,11 +12,7 @@ export default function OfficerAssigned({ user, onOpenIssue }) {
   const [filter, setFilter]     = useState('all')
 
   const loadAssignedReports = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('issues')
-      .select('*')
-      .eq('assigned_to', user.id)
-      .order('created_at', { ascending: false })
+    const { data, error } = await fetchAssignedIssues(user.id)
     if (error) throw error
     return data || []
   }, [user.id])

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import BrandMark from '../components/BrandMark'
-import { supabase } from '../lib/supabase'
+import { signInWithPassword, signOut } from '../services/auth'
+import { getLoginProfile } from '../services/profiles'
 import './Login.css'
 import Register from './Register'
 import { routes } from '../lib/routes'
@@ -130,21 +131,19 @@ function LoginForm({ onRegisterClick, onLoginAttempt, onLoginComplete }) {
 
     let completeAttempt = true
     try {
-      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email, password })
+      const { data: authData, error: authError } = await signInWithPassword(email, password)
       if (authError) {
-        setError(authError.message)
+        console.error('Login authentication failed:', authError)
+        setError('Something went wrong')
         return
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('role, verification_status')
-        .eq('id', authData.user.id)
-        .maybeSingle()
+      const { data: profile, error: profileError } = await getLoginProfile(authData.user.id)
 
       if (profileError) {
+        console.error('Could not verify account type:', profileError)
         completeAttempt = await rejectLogin(
-          'We could not verify this account type. Please try again.',
+          'Something went wrong',
         )
         return
       }
@@ -163,10 +162,8 @@ function LoginForm({ onRegisterClick, onLoginAttempt, onLoginComplete }) {
         )
       }
     } catch (loginError) {
-      const message = loginError instanceof Error
-        ? loginError.message
-        : 'An unexpected error occurred while signing in.'
-      completeAttempt = await rejectLogin(`Login could not be completed: ${message}`)
+      console.error('Login could not be completed:', loginError)
+      completeAttempt = await rejectLogin('Something went wrong')
     } finally {
       setBusy(false)
 
@@ -180,16 +177,15 @@ function LoginForm({ onRegisterClick, onLoginAttempt, onLoginComplete }) {
 
   async function rejectLogin(message) {
     try {
-      const { error: signOutError } = await supabase.auth.signOut()
+      const { error: signOutError } = await signOut()
       if (signOutError) {
-        setError(`${message} We could not safely end this session: ${signOutError.message}`)
+        console.error('Could not safely end login session:', signOutError)
+        setError('Something went wrong')
         return false
       }
     } catch (signOutError) {
-      const signOutMessage = signOutError instanceof Error
-        ? signOutError.message
-        : 'Unknown sign-out error'
-      setError(`${message} We could not safely end this session: ${signOutMessage}`)
+      console.error('Could not safely end login session:', signOutError)
+      setError('Something went wrong')
       return false
     }
 

@@ -33,3 +33,4 @@ dist-ssr
 # Supabase local development state
 supabase/.temp/
 .vercel
+.env*

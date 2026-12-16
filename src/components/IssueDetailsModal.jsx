@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { createIssueUpdate, fetchIssueDetails, fetchIssueUpdates, updateIssueStatus } from '../services/issues'
+import { fetchAdminProfiles, fetchStaffById } from '../services/staff'
+import { createIssueNotification } from '../services/notifications'
+import { getPublicUrl, uploadIssuePhoto } from '../services/storage'
 
 // IssueDetailsModal.jsx
 // Displays full issue details, assigned officer info, and a live timeline
@@ -43,15 +46,15 @@ export default function IssueDetailsModal({
 
   const reportPhotoPath = activeIssue?.photo_path
   const reportPhotoUrl = reportPhotoPath
-    ? supabase.storage.from('issue-photos').getPublicUrl(reportPhotoPath).data.publicUrl
+    ? getPublicUrl('issue-photos', reportPhotoPath).data.publicUrl
     : null
 
   const loadDetails = useCallback(async () => {
     if (!issueId) return null
     try {
       const [issueResult, updatesResult] = await Promise.all([
-        supabase.from('issues').select('*').eq('id', issueId).maybeSingle(),
-        supabase.from('issue_updates').select('*').eq('issue_id', issueId).order('created_at', { ascending: true }),
+        fetchIssueDetails(issueId),
+        fetchIssueUpdates(issueId),
       ])
       if (issueResult.error) throw issueResult.error
       if (updatesResult.error) throw updatesResult.error
@@ -59,11 +62,7 @@ export default function IssueDetailsModal({
 
       let staffData = null
       if (issueResult.data.assigned_to) {
-        const { data, error } = await supabase
-          .from('staff_directory')
-          .select('id, full_name, role')
-          .eq('id', issueResult.data.assigned_to)
-          .maybeSingle()
+        const { data, error } = await fetchStaffById(issueResult.data.assigned_to)
         if (error) throw error
         staffData = data
       }
@@ -128,12 +127,11 @@ export default function IssueDetailsModal({
       let photoUrl = null
 
       if (photoFile) {
+        const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[photoFile.type]
         const path = `${currentUser.id}/updates/${currentIssue.id}_${crypto.randomUUID()}.${ext}`
-        const { error: uploadErr } = await supabase.storage
-          .from('issue-photos')
-          .upload(path, photoFile, { contentType: photoFile.type })
+        const { error: uploadErr } = await uploadIssuePhoto(path, photoFile, photoFile.type)
         if (uploadErr) throw uploadErr
-        const { data: pubData } = supabase.storage.from('issue-photos').getPublicUrl(path)
+        const { data: pubData } = getPublicUrl('issue-photos', path)
         photoUrl = pubData.publicUrl
       }
 
@@ -144,37 +142,27 @@ export default function IssueDetailsModal({
       let adminProfiles = []
 
       if (authorRole !== 'admin') {
-        const { data, error } = await supabase
-          .from('staff_directory')
-          .select('id')
-          .eq('role', 'admin')
+        const { data, error } = await fetchAdminProfiles()
         if (error) throw error
         adminProfiles = data || []
       }
 
       if (statusChanged) {
-        const { error: statusErr } = await supabase
-          .from('issues')
-          .update({ status: newStatus })
-          .eq('id', currentIssue.id)
+        const { error: statusErr } = await updateIssueStatus(currentIssue.id, newStatus)
         if (statusErr) throw statusErr
         statusWasUpdated = true
         setActiveIssue((current) => ({ ...current, status: newStatus }))
       }
 
-      const { data: newUpdate, error: updateErr } = await supabase
-        .from('issue_updates')
-        .insert({
-          issue_id: currentIssue.id,
-          user_id: currentUser?.id,
-          author_name: authorName,
-          author_role: authorRole,
-          caption: caption.trim(),
-          photo_url: photoUrl,
-          status_change: statusChanged ? newStatus : null,
-        })
-        .select()
-        .single()
+      const { data: newUpdate, error: updateErr } = await createIssueUpdate({
+        issue_id: currentIssue.id,
+        user_id: currentUser?.id,
+        author_name: authorName,
+        author_role: authorRole,
+        caption: caption.trim(),
+        photo_url: photoUrl,
+        status_change: statusChanged ? newStatus : null,
+      })
 
       if (updateErr) throw updateErr
 
@@ -217,12 +205,7 @@ export default function IssueDetailsModal({
 
       if (notifs.length > 0) {
         const results = await Promise.all(notifs.map((notification) =>
-          supabase.rpc('create_issue_notification', {
-            target_user_id: notification.user_id,
-            notification_title: notification.title,
-            notification_message: notification.message,
-            target_issue_id: notification.issue_id,
-          })
+          createIssueNotification(notification)
         ))
         const notificationError = results.find((result) => result.error)?.error
         if (notificationError) {

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import BrandMark from './components/BrandMark'
-import { supabase } from './lib/supabase'
+import { signOut } from './services/auth'
+import { fetchAllIssues, fetchIssueDetails } from './services/issues'
 import ReportIssue from './pages/ReportIssue'
 import MyReports from './pages/MyReports'
 import CommunityBoard from './pages/CommunityBoard'
@@ -62,7 +63,7 @@ function App({ user, profile, onProfileUpdated }) {
   }
 
   async function openIssueById(issueId) {
-    const { data } = await supabase.from('issues').select('*').eq('id', issueId).maybeSingle()
+    const { data } = await fetchIssueDetails(issueId)
     if (data) setSelectedIssue(data)
   }
 
@@ -207,7 +208,7 @@ function App({ user, profile, onProfileUpdated }) {
       <LogoutConfirmModal
         isOpen={showLogoutModal}
         onCancel={() => setShowLogoutModal(false)}
-        onConfirm={() => supabase.auth.signOut()}
+        onConfirm={() => signOut()}
       />
 
       {/* Issue updates & chat modal */}
@@ -238,10 +239,7 @@ function Dashboard({ goTo, onOpenIssue }) {
 
   async function fetchData() {
     setStatus('loading')
-    const { data, error } = await supabase
-      .from('issues')
-      .select('*')
-      .order('created_at', { ascending: false })
+    const { data, error } = await fetchAllIssues()
 
     if (error) { setStatus('error'); return }
 

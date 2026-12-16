@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { signOut } from '../services/auth'
+import { fetchIssueDetails } from '../services/issues'
 import BrandMark from '../components/BrandMark'
 import AdminDashboard from './admin/AdminDashboard'
 import VerifyUsers    from './admin/VerifyUsers'
@@ -92,7 +93,7 @@ export default function AdminApp({ user, profile, onProfileUpdated }) {
   }
 
   async function openIssueById(issueId) {
-    const { data } = await supabase.from('issues').select('*').eq('id', issueId).maybeSingle()
+    const { data } = await fetchIssueDetails(issueId)
     if (data) setSelectedIssue(data)
   }
 
@@ -244,7 +245,7 @@ export default function AdminApp({ user, profile, onProfileUpdated }) {
       <LogoutConfirmModal
         isOpen={showLogoutModal}
         onCancel={() => setShowLogoutModal(false)}
-        onConfirm={() => supabase.auth.signOut()}
+        onConfirm={() => signOut()}
       />
 
       {/* Issue updates & chat modal */}

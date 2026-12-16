@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { deleteMyIssue, fetchMyIssues } from '../services/issues'
 
 // MyReports.jsx
 // Shows only the reports that belong to the currently logged-in user.
@@ -16,11 +16,7 @@ export default function MyReports({ user, goTo, onOpenIssue }) {
   const [deletingId, setDeletingId] = useState(null)
 
   const loadMyReports = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('issues')
-      .select('*')
-      .eq('user_id', user.id)       // only this user's rows (RLS also enforces this)
-      .order('created_at', { ascending: false }) // newest first
+    const { data, error } = await fetchMyIssues(user.id)
 
     if (error) throw error
     return data || []
@@ -60,13 +56,7 @@ export default function MyReports({ user, goTo, onOpenIssue }) {
     setDeletingId(report.id)
     setDeleteError('')
     try {
-      const { data, error } = await supabase
-        .from('issues')
-        .delete()
-        .eq('id', report.id)
-        .eq('user_id', user.id)
-        .select('id')
-        .maybeSingle()
+      const { data, error } = await deleteMyIssue(report.id, user.id)
 
       if (error) throw error
       if (!data) throw new Error('The report was not found or could not be deleted.')

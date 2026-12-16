@@ -1,5 +1,6 @@
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from 'react'
-import { supabase } from './lib/supabase'
+import { getSession, onAuthStateChange } from './services/auth'
+import { getAuthGateProfile } from './services/profiles'
 import Login from './pages/Login'
 import PendingApproval from './pages/PendingApproval'
 import AdminApp from './pages/AdminApp'
@@ -28,11 +29,7 @@ export default function AuthGate({ children }) {
 
   const loadProfile = useCallback(async () => {
     if (!userId) return null
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, full_name, address, avatar_url, proof_url, role, verification_status, requested_role')
-      .eq('id', userId)
-      .maybeSingle()
+    const { data, error } = await getAuthGateProfile(userId)
     if (error) throw error
     return data
   }, [userId])
@@ -55,7 +52,7 @@ export default function AuthGate({ children }) {
     let active = true
     let authEventReceived = false
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = onAuthStateChange((_event, nextSession) => {
       authEventReceived = true
       setSession(nextSession)
       setAuthLoading(false)
@@ -67,7 +64,7 @@ export default function AuthGate({ children }) {
       }
     })
 
-    supabase.auth.getSession().then(({ data, error }) => {
+    getSession().then(({ data, error }) => {
       if (!active || authEventReceived) return
       if (error) {
         console.error('Could not restore the Supabase session:', error)
