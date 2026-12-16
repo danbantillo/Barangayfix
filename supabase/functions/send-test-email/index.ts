@@ -21,6 +21,34 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   })
 }
 
+async function getProviderResult(response: Response) {
+  const text = await response.text()
+  let parsed: unknown = text
+  try {
+    parsed = text ? JSON.parse(text) : null
+  } catch {
+    parsed = text
+  }
+
+  if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+    const body = parsed as Record<string, unknown>
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      body: {
+        ...(typeof body.id === 'string' ? { id: body.id } : {}),
+        ...(typeof body.name === 'string' ? { name: body.name } : {}),
+        ...(typeof body.message === 'string' ? { message: body.message } : {}),
+      },
+    }
+  }
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    body: typeof parsed === 'string' ? parsed.slice(0, 2000) : parsed,
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders })
@@ -75,6 +103,25 @@ Deno.serve(async (req: Request) => {
   }
   lastEmailSentAt.set(data.user.id, now)
 
+  const emailPayload = {
+    from: fromEmail,
+    to: [email],
+    subject: '[BarangayFix] Test email',
+    html: '<h2>BarangayFix test email</h2><p>This email was sent through the Resend integration test.</p>',
+  }
+  const providerRequest = {
+    method: 'POST',
+    url: 'https://api.resend.com/emails',
+    headers: {
+      Authorization: 'Bearer [redacted]',
+      'Content-Type': 'application/json',
+    },
+    body: {
+      ...emailPayload,
+      to: ['[redacted signed-in account email]'],
+    },
+  }
+
   try {
     let response: Response | null = null
     let lastError: unknown
@@ -87,12 +134,7 @@ Deno.serve(async (req: Request) => {
             Authorization: `Bearer ${resendApiKey}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            from: fromEmail,
-            to: [email],
-            subject: '[BarangayFix] Test email',
-            html: '<h2>BarangayFix test email</h2><p>This email was sent through the Resend integration test.</p>',
-          }),
+          body: JSON.stringify(emailPayload),
           signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
         })
       } catch (error) {
@@ -111,10 +153,29 @@ Deno.serve(async (req: Request) => {
         'Could not send test email:',
         response ? `Resend returned ${response.status}` : lastError,
       )
-      return jsonResponse({ error: 'Something went wrong' }, 502)
+      return jsonResponse({
+        ok: false,
+        error: response ? 'Resend rejected the test email' : 'Could not reach Resend',
+        provider: {
+          request: providerRequest,
+          response: response ? await getProviderResult(response) : null,
+          ...(
+            response
+              ? {}
+              : { error: lastError instanceof Error ? lastError.message : 'Network request failed' }
+          ),
+        },
+      }, 502)
     }
 
-    return jsonResponse({ ok: true, message: 'Test email sent' })
+    return jsonResponse({
+      ok: true,
+      message: 'Test email sent',
+      provider: {
+        request: providerRequest,
+        response: await getProviderResult(response),
+      },
+    })
   } catch (error) {
     console.error('Could not send test email:', error)
     return jsonResponse({ error: 'Something went wrong' }, 502)

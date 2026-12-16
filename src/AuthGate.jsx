@@ -211,7 +211,7 @@ export default function AuthGate({ children }) {
   }
 
   if (location.pathname === routes.integrationTest && (activeProfile.role === 'admin' || activeProfile.role === 'staff')) {
-    return <IntegrationTest user={session.user} />
+    return <IntegrationTest user={session.user} profile={activeProfile} />
   }
 
   if (activeProfile.role === 'admin' || activeProfile.role === 'staff') {

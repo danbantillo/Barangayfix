@@ -7,7 +7,7 @@
 
 BarangayFix has one browser frontend. UI modules use domain functions in `src/services/`; those modules share `src/lib/supabase.js` for Auth, PostgREST, Storage, and Edge Function calls. PostgreSQL row-level security is responsible for data authorization; hiding a page or control in React is not an authorization boundary. `NotificationBell` refreshes with polling; the source has no Supabase Realtime subscription. `AuthGate` renders the Integration Test route only for approved staff and administrators.
 
-`IntegrationTest.jsx` deliberately uses direct `fetch` calls for a GET to `/rest/v1/issues` and a POST to `/rest/v1/rpc/getDailySummary`; its email and webhook tests call through `src/services/integrations.js`.
+`IntegrationTest.jsx` uses `src/services/integrations.js` for authenticated PostgREST, RPC, and Edge Function requests. The shared request helper reports the request with credential headers redacted, HTTP status/body, timestamps, duration, and network errors. The admin-only CRUD smoke test performs a temporary issue create/read/update/delete and attempts cleanup even when an intermediate request fails.
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ flowchart LR
     Client --> PostgREST
     PostgREST --> Database
     Client --> Storage
-    IntegrationTest -. "direct GET / POST" .-> PostgREST
+    Services -. "GET / POST / PATCH / DELETE" .-> PostgREST
     Services --> EmailTest
     Services --> TestWebhook
     TestWebhook --> PostgREST
@@ -57,7 +57,7 @@ flowchart LR
 2. Screen components call `src/services/issues.js`, `profiles.js`, `staff.js`, and related modules to create, read, and update Supabase records. Approved residents can edit their own pending report details; RLS and database triggers enforce the allowed fields and status.
 3. Admin assignment, profile management, notification creation, and official status changes use database RPCs through service modules. Plain issue comments use the issue service.
 4. `NotificationBell` polls notifications every 30 seconds while the tab is visible, skips hidden tabs, and refreshes when the tab becomes visible again; it does not subscribe to Realtime.
-5. The Integration Test page calls the Resend test-email Edge Function, directly queries PostgREST for its REST/RPC checks, and invokes the official-only `test-webhook` function.
+5. Approved officials can use the Integration Test page to call PostgREST, `getDailySummary`, the Resend test-email Edge Function, and the official-only `test-webhook` function. Real-email tests require explicit confirmation. The admin-only CRUD smoke test creates and deletes a temporary issue; the issue insert trigger may send an email.
 6. `supabase/setup/issue_webhook.sql` defines an `issues` INSERT trigger which uses `pg_net` to call `issue-created-webhook`. That function checks `x-webhook-secret`, looks up approved staff/admin email addresses with the service-role client, then sends mail via Resend.
 7. Signed-in users can update their own name, address, and profile photo. A verified resident who changes their address returns to pending review.
 
@@ -92,8 +92,10 @@ These policies must be applied to the Supabase project and verified with separat
 
 A monolith fits a small, single-purpose class project: one frontend and one repository are easier for a three-person team to build and demonstrate than a fleet of application services. Supabase supplies managed authentication, persistence, and file storage; focused Edge Functions handle email and webhook work.
 
-The service layer now keeps most Supabase calls out of UI components, but its modules are thin wrappers around Supabase JS and expose Supabase/PostgREST result shapes. The frontend remains coupled to Supabase schemas and policies; `IntegrationTest` also calls PostgREST directly to demonstrate the REST and RPC checks. The Edge Functions are focused integrations, not a general-purpose application API.
+The service layer keeps most Supabase calls out of UI components, but its modules are thin wrappers around Supabase JS and expose Supabase/PostgREST result shapes. The frontend remains coupled to Supabase schemas and policies; integration checks intentionally call the PostgREST interface to demonstrate REST and RPC behavior. The Edge Functions are focused integrations, not a general-purpose application API.
 
 ## Integration scope
 
-The source implements Supabase Auth, PostgREST database access, Storage, PostgreSQL RPCs, and three Edge Functions: `send-test-email`, `test-webhook`, and `issue-created-webhook`. Both email functions call the Resend Email API; the issue-created webhook is configured by the database trigger script. The Integration Test page uses a direct PostgREST GET for REST and a direct POST to `/rest/v1/rpc/getDailySummary` for RPC. This is Supabase's REST interface, not a separate team-owned REST API; no GraphQL implementation exists. Deployment, secrets, and live webhook delivery still require setup and verification using the README.
+The source implements Supabase Auth, PostgREST database access, Storage, PostgreSQL RPCs, and three Edge Functions: `send-test-email`, `test-webhook`, and `issue-created-webhook`. Both email functions call the Resend Email API; the issue-created webhook is configured by the database trigger script. The Integration Test page uses Supabase PostgREST for REST, CRUD, and RPC checks. This is Supabase's REST interface, not a separate team-owned REST API; no GraphQL implementation exists. Deployment, secrets, and live webhook delivery still require setup and verification using the README.
+
+The integration test page reports source-observed HTTP responses only; it does not prove migrations, RLS policies, secrets, Edge Functions, Resend delivery, or the database webhook trigger are deployed correctly. Those checks must be run against the intended Supabase project.

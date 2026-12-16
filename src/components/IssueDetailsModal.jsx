@@ -1,8 +1,50 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createIssueUpdate, deleteMyIssueComment, fetchIssueDetails, fetchIssueUpdates, updateIssueStatus } from '../services/issues'
+import { createIssueUpdate, deleteMyIssueComment, fetchIssueDetails, fetchIssueUpdates, updateIssueStatus, updateMyIssueComment } from '../services/issues'
 import { fetchAdminProfiles, fetchStaffById } from '../services/staff'
 import { createIssueNotification } from '../services/notifications'
-import { getPublicUrl, removeFiles, uploadIssuePhoto } from '../services/storage'
+import { createSignedUrl, removeFiles, uploadIssuePhoto } from '../services/storage'
+
+function IssuePhoto({ path, alt, className, onClick }) {
+  const [photo, setPhoto] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    createSignedUrl('issue-photos', path, 3600).then(({ data, error }) => {
+      if (error) throw error
+      if (!data?.signedUrl) throw new Error('No signed URL was returned for the issue photo.')
+      if (active) setPhoto({ path, url: data.signedUrl })
+    }).catch((error) => {
+      console.error('Could not load private issue photo:', error)
+      if (active) setPhoto({ path, error: true })
+    })
+    return () => { active = false }
+  }, [attempt, path])
+
+  const currentPhoto = photo?.path === path ? photo : null
+
+  if (currentPhoto?.error) {
+    return (
+      <p className="alert-error" role="alert">
+        Photo could not be loaded.{' '}
+        <button type="button" className="alert-link" onClick={() => setAttempt((value) => value + 1)}>
+          Try again
+        </button>
+      </p>
+    )
+  }
+
+  if (!currentPhoto) return <p className="loading-state">Loading photo…</p>
+
+  return (
+    <img
+      src={currentPhoto.url}
+      alt={alt}
+      className={className}
+      onClick={() => onClick?.(currentPhoto.url)}
+    />
+  )
+}
 
 // IssueDetailsModal.jsx
 // Displays full issue details, assigned officer info, and a live timeline
@@ -24,6 +66,10 @@ export default function IssueDetailsModal({
   const [actionError, setActionError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [deletingUpdateId, setDeletingUpdateId] = useState(null)
+  const [editingUpdateId, setEditingUpdateId] = useState(null)
+  const [editUpdateCaption, setEditUpdateCaption] = useState('')
+  const [savingUpdateId, setSavingUpdateId] = useState(null)
+  const [updateError, setUpdateError] = useState('')
 
   // Form state for posting a new update
   const [caption, setCaption] = useState('')
@@ -40,6 +86,10 @@ export default function IssueDetailsModal({
   const isAssignee =
     activeIssue?.assigned_to && activeIssue?.assigned_to === currentUser?.id
 
+  const canChangeStatus =
+    currentProfile?.role === 'admin' ||
+    (currentProfile?.role === 'staff' && isAssignee)
+
   const canPostUpdate =
     Boolean(activeIssue) &&
     (isStaffOrAdmin || isAssignee || activeIssue?.user_id === currentUser?.id)
@@ -47,9 +97,6 @@ export default function IssueDetailsModal({
   const entryLabel = isStaffOrAdmin ? 'progress update' : 'comment'
 
   const reportPhotoPath = activeIssue?.photo_path
-  const reportPhotoUrl = reportPhotoPath
-    ? getPublicUrl('issue-photos', reportPhotoPath).data.publicUrl
-    : null
 
   const loadDetails = useCallback(async () => {
     if (!issueId) return null
@@ -126,17 +173,14 @@ export default function IssueDetailsModal({
       if (!currentIssue) {
         throw new Error('Issue details are not loaded.')
       }
-      const statusChanged = isStaffOrAdmin && newStatus !== currentIssue.status
-      let photoUrl = null
-
+      const updateCaption = caption.trim() || (photoFile ? 'Photo attached.' : '')
+      const statusChanged = canChangeStatus && newStatus !== currentIssue.status
       if (photoFile) {
         const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[photoFile.type]
         const path = `${currentUser.id}/updates/${currentIssue.id}_${crypto.randomUUID()}.${ext}`
         const { error: uploadErr } = await uploadIssuePhoto(path, photoFile, photoFile.type)
         if (uploadErr) throw uploadErr
         uploadedPhotoPath = path
-        const { data: pubData } = getPublicUrl('issue-photos', path)
-        photoUrl = pubData.publicUrl
       }
 
       const authorName =
@@ -155,7 +199,7 @@ export default function IssueDetailsModal({
       let newUpdate
       let savedUpdates
       if (statusChanged) {
-        await updateIssueStatus(currentIssue.id, newStatus, caption.trim(), photoUrl)
+        await updateIssueStatus(currentIssue.id, newStatus, updateCaption, uploadedPhotoPath)
         updateSaved = true
         setActiveIssue((current) => ({ ...current, status: newStatus }))
 
@@ -170,8 +214,8 @@ export default function IssueDetailsModal({
           user_id: currentUser?.id,
           author_name: authorName,
           author_role: authorRole,
-          caption: caption.trim(),
-          photo_url: photoUrl,
+          caption: updateCaption,
+          photo_url: uploadedPhotoPath,
           status_change: null,
         })
 
@@ -188,7 +232,7 @@ export default function IssueDetailsModal({
           title: statusChanged
             ? `Status changed to ${newStatus}`
             : commentTitle,
-          message: `${authorName} (${authorRole === 'staff' ? 'Barangay Officer' : authorRole}): "${caption.trim().slice(0, 80)}"`,
+          message: `${authorName} (${authorRole === 'staff' ? 'Barangay Officer' : authorRole}): "${updateCaption.slice(0, 80)}"`,
           issue_id: currentIssue.id,
         })
       }
@@ -199,7 +243,7 @@ export default function IssueDetailsModal({
           title: statusChanged
             ? `Update on "${currentIssue.title}"`
             : commentTitle,
-          message: `${authorName}: "${caption.trim().slice(0, 80)}"`,
+          message: `${authorName}: "${updateCaption.slice(0, 80)}"`,
           issue_id: currentIssue.id,
         })
       }
@@ -213,7 +257,7 @@ export default function IssueDetailsModal({
                 title: statusChanged
                   ? `Report Update: "${currentIssue.title}"`
                   : commentTitle,
-                message: `${authorName} (${authorRole}): "${caption.trim().slice(0, 80)}"`,
+                message: `${authorName} (${authorRole}): "${updateCaption.slice(0, 80)}"`,
                 issue_id: currentIssue.id,
               })
             }
@@ -275,11 +319,39 @@ export default function IssueDetailsModal({
         return
       }
       setUpdates((current) => current.filter((item) => item.id !== update.id))
+      if (editingUpdateId === update.id) setEditingUpdateId(null)
     } catch (error) {
       console.error('Could not delete issue comment:', error)
       setDeleteError('Could not delete this comment. Please try again.')
     } finally {
       setDeletingUpdateId(null)
+    }
+  }
+
+  async function handleSaveUpdate(event, update) {
+    event.preventDefault()
+    const captionValue = editUpdateCaption.trim()
+    if (!captionValue) {
+      setUpdateError('A comment cannot be empty.')
+      return
+    }
+
+    setSavingUpdateId(update.id)
+    setUpdateError('')
+    try {
+      const { data, error } = await updateMyIssueComment(update.id, currentUser.id, captionValue)
+      if (error) throw error
+      if (!data) throw new Error('The comment was not updated.')
+
+      setUpdates((current) => current.map((item) =>
+        item.id === update.id ? { ...item, caption: captionValue } : item
+      ))
+      setEditingUpdateId(null)
+    } catch (error) {
+      console.error('Could not update issue comment:', error)
+      setUpdateError('Could not update this comment. Please try again.')
+    } finally {
+      setSavingUpdateId(null)
     }
   }
 
@@ -321,13 +393,13 @@ export default function IssueDetailsModal({
               <div className="idm-desc-box">
                 <h4>Description</h4>
                 <p>{activeIssue.description}</p>
-                {reportPhotoUrl && (
+                {reportPhotoPath && (
                   <div className="idm-t-photo-wrap">
-                    <img
-                      src={reportPhotoUrl}
+                    <IssuePhoto
+                      path={reportPhotoPath}
                       alt="Photo attached to this report"
                       className="idm-t-photo"
-                      onClick={() => setActivePhoto(reportPhotoUrl)}
+                      onClick={setActivePhoto}
                     />
                     <span className="idm-photo-hint">🔍 Click to zoom</span>
                   </div>
@@ -394,15 +466,30 @@ export default function IssueDetailsModal({
                           })}
                         </span>
                         {up.status_change === null && up.user_id === currentUser?.id && (
-                          <button
-                            type="button"
-                            className="button button-outline"
-                            style={{ padding: '4px 8px', fontSize: 12 }}
-                            disabled={deletingUpdateId === up.id}
-                            onClick={() => handleDeleteUpdate(up)}
-                          >
-                            {deletingUpdateId === up.id ? 'Deleting…' : 'Delete'}
-                          </button>
+                          <div className="idm-comment-actions">
+                            <button
+                              type="button"
+                              className="button button-outline"
+                              style={{ padding: '4px 8px', fontSize: 12 }}
+                              disabled={savingUpdateId === up.id || deletingUpdateId === up.id}
+                              onClick={() => {
+                                setEditingUpdateId(up.id)
+                                setEditUpdateCaption(up.caption)
+                                setUpdateError('')
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="button button-outline"
+                              style={{ padding: '4px 8px', fontSize: 12 }}
+                              disabled={deletingUpdateId === up.id || savingUpdateId === up.id}
+                              onClick={() => handleDeleteUpdate(up)}
+                            >
+                              {deletingUpdateId === up.id ? 'Deleting…' : 'Delete'}
+                            </button>
+                          </div>
                         )}
                       </div>
 
@@ -412,15 +499,46 @@ export default function IssueDetailsModal({
                         </div>
                       )}
 
-                      <p className="idm-t-caption">{up.caption}</p>
+                      {editingUpdateId === up.id ? (
+                        <form onSubmit={(event) => handleSaveUpdate(event, up)}>
+                          <textarea
+                            className="idm-caption-input"
+                            value={editUpdateCaption}
+                            onChange={(event) => setEditUpdateCaption(event.target.value)}
+                            maxLength={2000}
+                            required
+                            disabled={savingUpdateId === up.id}
+                          />
+                          {updateError && <p className="alert-error" role="alert">{updateError}</p>}
+                          <div className="idm-comment-actions">
+                            <button
+                              type="button"
+                              className="button button-outline"
+                              disabled={savingUpdateId === up.id}
+                              onClick={() => setEditingUpdateId(null)}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              className="button button-primary"
+                              disabled={savingUpdateId === up.id}
+                            >
+                              {savingUpdateId === up.id ? 'Saving…' : 'Save comment'}
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <p className="idm-t-caption">{up.caption}</p>
+                      )}
 
                       {up.photo_url && (
                         <div className="idm-t-photo-wrap">
-                          <img
-                            src={up.photo_url}
+                          <IssuePhoto
+                            path={up.photo_url}
                             alt="Progress inspection"
                             className="idm-t-photo"
-                            onClick={() => setActivePhoto(up.photo_url)}
+                            onClick={setActivePhoto}
                           />
                           <span className="idm-photo-hint">🔍 Click to zoom</span>
                         </div>
@@ -452,7 +570,7 @@ export default function IssueDetailsModal({
               </div>
 
               {/* Status selector (for admin/staff/assignee) */}
-              {isStaffOrAdmin && (
+              {canChangeStatus && (
                 <div className="idm-status-row">
                   <label>Update issue status:</label>
                   <select

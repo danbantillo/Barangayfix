@@ -4,6 +4,21 @@ import { fetchAllProfiles } from '../../services/profiles'
 import { deleteRejectedApplicant, updateProfile } from '../../services/admin'
 import { createSignedUrl, listFiles, removeFiles } from '../../services/storage'
 
+function getOwnedAvatarPath(profile) {
+  if (!profile.avatar_url) return null
+
+  const avatarUrl = new URL(profile.avatar_url)
+  const supabaseUrl = new URL(import.meta.env.VITE_SUPABASE_URL)
+  const prefix = `${supabaseUrl.pathname.replace(/\/$/, '')}/storage/v1/object/public/avatars/`
+  if (avatarUrl.origin !== supabaseUrl.origin || !avatarUrl.pathname.startsWith(prefix)) return null
+
+  const path = decodeURIComponent(avatarUrl.pathname.slice(prefix.length))
+  if (!path.startsWith(`${profile.id}/`)) {
+    throw new Error('Avatar path does not belong to this applicant.')
+  }
+  return path
+}
+
 // VerifyUsers.jsx  —  Admin only
 // Shows all resident profiles with their photo, address, and proof document.
 // Admin can Approve / Reject each one, and view the proof image in-panel.
@@ -88,14 +103,22 @@ export default function VerifyUsers() {
     if (!window.confirm(`Permanently delete ${profile.full_name || profile.email} and their uploaded documents? This cannot be undone.`)) return
     setDeletingId(profile.id)
     try {
-      for (const bucket of ['proofs', 'avatars']) {
-        const { data: files, error: listError } = await listFiles(bucket, profile.id)
-        if (listError) throw listError
-        if (files?.length) {
-          const { error: removeError } = await removeFiles(bucket, files.map((f) => `${profile.id}/${f.name}`))
-          if (removeError) throw removeError
-        }
+      const { data: proofFiles, error: listError } = await listFiles('proofs', profile.id)
+      if (listError) throw listError
+      if (proofFiles?.length) {
+        const { error: removeError } = await removeFiles(
+          'proofs',
+          proofFiles.map((file) => `${profile.id}/${file.name}`)
+        )
+        if (removeError) throw removeError
       }
+
+      const avatarPath = getOwnedAvatarPath(profile)
+      if (avatarPath) {
+        const { error: removeError } = await removeFiles('avatars', [avatarPath])
+        if (removeError) throw removeError
+      }
+
       const { error } = await deleteRejectedApplicant(profile.id)
       if (error) throw error
       setProfiles((prev) => prev.filter((p) => p.id !== profile.id))

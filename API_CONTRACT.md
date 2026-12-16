@@ -60,7 +60,7 @@ This document lists only the Supabase REST, Storage, Auth, RPC, and Edge Functio
 
 ### 1.3 Send Email OTP (`supabase.auth.signInWithOtp` / `supabase.auth.resend`)
 * **Method & Path:** `POST /auth/v1/otp` or `POST /auth/v1/resend`
-* **Callers:** `src/pages/Register.jsx`, `src/pages/IntegrationTest.jsx`
+* **Caller:** `src/pages/Register.jsx`
 * **Sample Request (`/auth/v1/otp`):**
   ```json
   {
@@ -122,6 +122,7 @@ This document lists only the Supabase REST, Storage, Auth, RPC, and Edge Functio
     }
   ]
   ```
+* The Integration Test page additionally performs an admin-only temporary issue create/read/update/delete smoke test. It requests `Prefer: return=representation` to verify rows and attempts a user-scoped cleanup. The insert may trigger real email; run only against a test project.
 
 ### 2.2 `issues` — Create Report
 * **Method & Path:** `POST /rest/v1/issues`
@@ -357,3 +358,45 @@ This document lists only the Supabase REST, Storage, Auth, RPC, and Edge Functio
     ```json
     { "error": "Expected an issues INSERT webhook payload" }
     ```
+
+### 6.2 Resend Test Email (`send-test-email`)
+* **Method & Path:** `POST /functions/v1/send-test-email`
+* **Implementation:** `supabase/functions/send-test-email/index.ts`
+* **Caller:** `src/pages/IntegrationTest.jsx` through `src/services/integrations.js`
+* **Authentication:** Supabase user JWT; the function sends only to that user's email address.
+* **Request body:** `{}`. This sends a real email and is rate-limited per user in the Edge Function process.
+* **Success response (`200 OK`):**
+  ```json
+  {
+    "ok": true,
+    "message": "Test email sent",
+    "provider": {
+      "request": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "headers": {
+          "Authorization": "Bearer [redacted]",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "to": ["[redacted signed-in account email]"],
+          "subject": "[BarangayFix] Test email"
+        }
+      },
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "body": { "id": "re_123456789" }
+      }
+    }
+  }
+  ```
+* Failure responses include the Edge Function status, redacted provider request, and safe provider status/body summary when Resend responds. Network failures report a provider error without exposing the API key.
+
+### 6.3 Integration Test Webhook Wrapper (`test-webhook`)
+* **Method & Path:** `POST /functions/v1/test-webhook`
+* **Implementation:** `supabase/functions/test-webhook/index.ts`
+* **Caller:** Approved admin/staff through `src/pages/IntegrationTest.jsx` and `src/services/integrations.js`
+* **Authentication:** Caller JWT and an approved official role. The wrapper sends its server-side `WEBHOOK_SECRET` only to `issue-created-webhook`.
+* **Request body:** `{}`. It forwards a synthetic issue event and may send real email to approved officials.
+* **Response:** The HTTP status matches the downstream webhook status. The JSON body contains the forwarded request with the secret redacted, plus the downstream response status, status text, and body. If the downstream call cannot be reached, the wrapper returns `502` with a safe error message.

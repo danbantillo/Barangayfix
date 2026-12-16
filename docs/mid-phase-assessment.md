@@ -12,12 +12,13 @@
 | RPC | The integration page POSTs to `/rest/v1/rpc/getDailySummary`. Service modules also invoke database RPCs, including `admin_update_profile`, `admin_assign_issue`, `create_issue_notification`, and `update_issue_status`. |
 | Third-party email | `send-test-email` verifies the caller's JWT and sends a Resend test email only to that user's email address. It has an in-memory limit of one email per user per 60 seconds. |
 | Issue webhook | `issue-created-webhook` requires `x-webhook-secret`, loads approved staff/admin email recipients with the service-role client, and sends email through Resend. Its Resend requests have an eight-second timeout and up to two retries for network errors or 5xx responses. |
-| Webhook test | `test-webhook` verifies the caller's JWT and official role, calls `issue-created-webhook` server-side using `WEBHOOK_SECRET`, and returns the HTTP status. The Integration Test page warns that this sends real emails and requires confirmation. |
+| Webhook test | `test-webhook` verifies the caller's JWT and official role, calls `issue-created-webhook` server-side using `WEBHOOK_SECRET`, and returns downstream status/body details with the secret redacted. The Integration Test page warns that this can send real emails and requires confirmation. |
+| CRUD smoke test | The admin-only Integration Test writes a uniquely named issue, reads and updates it, and performs a user-scoped cleanup. The insert trigger may send email, so it requires explicit confirmation and should only be used in a test project. |
 | Database webhook setup | `supabase/setup/issue_webhook.sql` defines an `issues` INSERT trigger that calls the webhook through `pg_net`. Its project URL and secret placeholders must be replaced before the SQL is run. |
 | Notification refresh | `NotificationBell` polls through `src/services/notifications.js` every three seconds; no Realtime subscription is implemented in the source. |
 | Report editing/deletion | The issues service and My Reports UI support editing a user's own pending report fields and deleting the user's own report. Migration 020 adds owner-only deletion of plain comments and notifications; status history is excluded by `status_change IS NULL`. |
 
-The Integration Test page directly tests PostgREST GET/RPC requests and invokes the email and webhook functions through `src/services/integrations.js`. These are implemented code paths, not evidence that deployed integrations are currently configured or reachable.
+The Integration Test page uses `src/services/integrations.js` to make authenticated PostgREST GET/POST/PATCH/DELETE and Edge Function requests. It displays redacted request headers, response details, timestamps, and durations. These are implemented code paths, not evidence that deployed integrations are currently configured or reachable.
 
 ## Before presenting against a live project
 
@@ -30,6 +31,7 @@ The Integration Test page directly tests PostgREST GET/RPC requests and invokes 
 
 ## Local checks
 
-- `npm run lint` passed.
-- `npm run build` passed; Vite reported that the generated JavaScript chunk exceeds 500 kB after minification.
+- `npm run lint` passed with no reported problems.
+- `npm run build` passed; generated JavaScript was 261.64 kB (83.56 kB gzip), with no large-chunk warning.
+- `npm audit` reported 0 vulnerabilities.
 - These checks cover the local source build only, not the live Supabase project or Resend delivery.

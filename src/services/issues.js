@@ -121,3 +121,14 @@ export function deleteMyIssueComment(updateId, userId) {
     .select('id')
     .maybeSingle()
 }
+
+export function updateMyIssueComment(updateId, userId, caption) {
+  return supabase
+    .from('issue_updates')
+    .update({ caption })
+    .eq('id', updateId)
+    .eq('user_id', userId)
+    .is('status_change', null)
+    .select('id')
+    .maybeSingle()
+}

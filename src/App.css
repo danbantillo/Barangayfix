@@ -296,6 +296,72 @@ textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 }
 .button-light:hover:not(:disabled) { background: #fff; }
 
+/* ── Integration test page ─────────────────────────────────────────────────── */
+.integration-test {
+  width: min(100% - 32px, 920px);
+  margin: 32px auto;
+  color: var(--text-h);
+}
+.integration-test-header,
+.integration-test-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.integration-test-header { margin-bottom: 20px; }
+.integration-test-header h1 { margin: 0; font-size: 26px; }
+.integration-test-header p,
+.integration-test-card-heading p {
+  margin: 5px 0 0;
+  color: var(--text-m);
+}
+.integration-test-list { display: grid; gap: 16px; }
+.integration-test-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--sh-sm);
+}
+.integration-test-card-heading { margin-bottom: 14px; }
+.integration-test-card-heading h2 { margin: 0; font-size: 18px; }
+.integration-passed { color: var(--success); }
+.integration-failed { color: var(--danger); }
+.integration-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 13px;
+  color: var(--text-b);
+  font-size: 14px;
+}
+.integration-confirmation input { margin-top: 4px; accent-color: var(--brand); }
+.integration-note,
+.integration-progress { margin: 10px 0 0; color: var(--text-m); font-size: 14px; }
+.integration-result {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: #f8fafc;
+  overflow: hidden;
+}
+.integration-result p { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
+.integration-result pre {
+  max-height: 420px;
+  margin: 12px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ── Welcome banner ────────────────────────────────────────────────────────── */
 .welcome-banner {
   position: relative;
@@ -2280,6 +2346,12 @@ textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   justify-content: space-between;
   margin-bottom: 8px;
 }
+.idm-comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
 .idm-t-author {
   display: flex;
   align-items: center;
@@ -2708,6 +2780,11 @@ textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 }
 
 @media (max-width: 640px) {
+  .integration-test { width: min(100% - 24px, 920px); margin: 20px auto; }
+  .integration-test-header { align-items: flex-start; }
+  .integration-test-header h1 { font-size: 22px; }
+  .integration-test-card { padding: 14px; }
+  .integration-test-card-heading { flex-direction: column; gap: 8px; }
   .profile-settings-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .profile-photo-section { justify-self: stretch; }
 }
