@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { deleteMyIssue, fetchMyIssues } from '../services/issues'
+import { deleteMyIssue, fetchMyIssues, updateMyIssue } from '../services/issues'
 
 // MyReports.jsx
 // Shows only the reports that belong to the currently logged-in user.
@@ -14,6 +14,16 @@ export default function MyReports({ user, goTo, onOpenIssue }) {
   const [errorMsg, setErrorMsg] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [deletingId, setDeletingId] = useState(null)
+  const [editingReport, setEditingReport] = useState(null)
+  const [editForm, setEditForm] = useState({
+    title: '',
+    description: '',
+    location: '',
+    category: 'Road',
+  })
+  const [editError, setEditError] = useState('')
+  const [editSuccess, setEditSuccess] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
 
   const loadMyReports = useCallback(async () => {
     const { data, error } = await fetchMyIssues(user.id)
@@ -70,6 +80,58 @@ export default function MyReports({ user, goTo, onOpenIssue }) {
     }
   }
 
+  function startEditing(report) {
+    setEditingReport(report)
+    setEditForm({
+      title: report.title,
+      description: report.description,
+      location: report.location,
+      category: report.category,
+    })
+    setEditError('')
+    setEditSuccess('')
+  }
+
+  function handleEditChange(event) {
+    const { name, value } = event.target
+    setEditForm((current) => ({ ...current, [name]: value }))
+  }
+
+  async function saveEdit(event) {
+    event.preventDefault()
+    if (!editingReport) return
+
+    setSavingEdit(true)
+    setEditError('')
+    setEditSuccess('')
+    const details = {
+      title: editForm.title.trim(),
+      description: editForm.description.trim(),
+      category: editForm.category,
+      location: editForm.location.trim(),
+    }
+
+    try {
+      const updated = await updateMyIssue(editingReport.id, user.id, details)
+      if (!updated) {
+        setEditError('This report was not updated. It may no longer be pending. Refresh your reports and try again.')
+        return
+      }
+
+      setReports((current) =>
+        current.map((report) =>
+          report.id === editingReport.id ? { ...report, ...details } : report
+        )
+      )
+      setEditingReport(null)
+      setEditSuccess('Report updated successfully.')
+    } catch (error) {
+      console.error('Could not update report:', error)
+      setEditError('Could not update this report. It may no longer be pending. Please try again.')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
 
   return (
     <section className="panel">
@@ -85,6 +147,89 @@ export default function MyReports({ user, goTo, onOpenIssue }) {
           + New Report
         </button>
       </div>
+
+      {editSuccess && <div className="alert-success" role="status">{editSuccess}</div>}
+      {editingReport && (
+        <div className="form-panel">
+          <h3>Edit Pending Report</h3>
+          {editError && <div className="alert-error" role="alert">{editError}</div>}
+          <form className="report-form" onSubmit={saveEdit}>
+            <label>
+              Issue Title
+              <input
+                name="title"
+                value={editForm.title}
+                onChange={handleEditChange}
+                minLength={3}
+                maxLength={150}
+                required
+                disabled={savingEdit}
+              />
+            </label>
+
+            <label>
+              Issue Category
+              <select
+                name="category"
+                value={editForm.category}
+                onChange={handleEditChange}
+                disabled={savingEdit}
+              >
+                <option>Road</option>
+                <option>Streetlight</option>
+                <option>Garbage</option>
+                <option>Drainage</option>
+                <option>Water</option>
+                <option>Electricity</option>
+                <option>Other</option>
+              </select>
+            </label>
+
+            <label>
+              Location
+              <input
+                name="location"
+                value={editForm.location}
+                onChange={handleEditChange}
+                required
+                disabled={savingEdit}
+              />
+            </label>
+
+            <label>
+              Description
+              <textarea
+                name="description"
+                value={editForm.description}
+                onChange={handleEditChange}
+                rows={5}
+                minLength={5}
+                maxLength={2000}
+                required
+                disabled={savingEdit}
+              />
+            </label>
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button button-outline"
+                onClick={() => setEditingReport(null)}
+                disabled={savingEdit}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={savingEdit}
+              >
+                {savingEdit ? 'Saving…' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Loading state */}
       {status === 'loading' && (
@@ -125,6 +270,8 @@ export default function MyReports({ user, goTo, onOpenIssue }) {
           reports={reports}
           onOpenIssue={onOpenIssue}
           onDelete={deleteReport}
+          onEdit={startEditing}
+          editDisabled={savingEdit}
           deletingId={deletingId}
         />
       )}
@@ -135,7 +282,7 @@ export default function MyReports({ user, goTo, onOpenIssue }) {
 // ---------------------------------------------------------------------------
 // ReportCards – shows each report as a card with a coloured status badge
 // ---------------------------------------------------------------------------
-function ReportCards({ reports, onOpenIssue, onDelete, deletingId }) {
+function ReportCards({ reports, onOpenIssue, onDelete, onEdit, editDisabled, deletingId }) {
   return (
     <div className="report-list">
       {reports.map((report) => (
@@ -165,6 +312,19 @@ function ReportCards({ reports, onOpenIssue, onDelete, deletingId }) {
               {new Date(report.created_at).toLocaleDateString()}
             </span>
             <span className="report-action-hint">View Updates &amp; Chat →</span>
+            {report.status === 'Pending' && (
+              <button
+                type="button"
+                className="button button-outline"
+                disabled={editDisabled || deletingId === report.id}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onEdit(report)
+                }}
+              >
+                Edit
+              </button>
+            )}
             <button
               type="button"
               className="button button-outline"

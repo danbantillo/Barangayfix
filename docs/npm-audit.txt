@@ -1,0 +1,28 @@
+Audit date: 2026-12-17
+
+=== npm audit ===
+found 0 vulnerabilities
+
+=== npm run build ===
+
+> it109-ckem1-barangay-fix@0.0.0 build
+> vite build
+
+vite v8.3.5 building client environment for production...
+transforming...
+✓ 99 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.94 kB │ gzip:   0.52 kB
+dist/assets/index-M1kBE5gs.css   75.25 kB │ gzip:  14.65 kB
+dist/assets/index-BgRZn21N.js   590.41 kB │ gzip: 164.69 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 206ms
+
+npm audit exit code: 0
+npm run build exit code: 0

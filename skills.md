@@ -5,8 +5,8 @@ Read this before changing code. It follows the official **IT 109 Final Project R
 
 ## 1. Project summary
 - **BarangayFix**: barangay issue reporting system. Residents report local problems; barangay officials review and update status.
-- **Stack:** React + Vite, Supabase (Auth, Postgres, Storage, Realtime), plain CSS. Edge Functions are planned, not currently implemented.
-- **Architecture chosen: MONOLITHIC.** The current UI calls Supabase directly; a separate service layer is a possible future improvement, not an existing project boundary. See `docs/architecture.md`.
+- **Stack:** React + Vite, Supabase (Auth, Postgres/PostgREST, Storage), Supabase Edge Functions, and plain CSS. Notification refresh currently polls; the source has no Realtime subscription.
+- **Architecture chosen: MONOLITHIC frontend.** Domain modules in `src/services/` wrap the shared Supabase client. Focused Edge Functions handle email and webhook work; they are not a general-purpose application API. See `docs/architecture.md`.
 - **Level:** 3rd-year BSIT. Simple, readable, commented code. No unnecessary libraries.
 - **Rule of the rubric:** a faked integration (hard-coded response, no real call) scores 0 for that integration.
 
@@ -16,7 +16,7 @@ Read this before changing code. It follows the official **IT 109 Final Project R
 |---|---|---|
 | Skeleton | Structure, pages, login, Supabase connected | Done |
 | **Mid-phase** | Finalized visuals + color scheme + working features + real API data | **In progress; validate live workflows before presenting** |
-| Final | All 4 integrations, security tests passed, docs complete, every member can defend their part | Later |
+| Final | All 4 integrations, security tests passed, docs complete, every member can defend their part | Integration code present; live verification and presentation remain |
 
 ### Mid-phase checklist (must be true when presenting)
 - [ ] Finalized visuals, one consistent color scheme on every page
@@ -25,10 +25,10 @@ Read this before changing code. It follows the official **IT 109 Final Project R
 - [ ] **Read**: My Reports, Community Board, Dashboard use real queries (no "demo" text)
 - [ ] **Update** and **Delete** work on reports (own reports; officials can change status)
 - [ ] Loading, empty, and error states on every page
-- [ ] At least one integration demonstrated live with real data (Supabase is implemented; verify it with test accounts and confirm with the instructor that it satisfies this checkpoint)
+- [ ] At least one integration demonstrated live with real data (verify the deployed project with test accounts and confirm with the instructor that it satisfies this checkpoint)
 - [ ] RLS ON for every table; no secrets in code
 
-The final rubric's four integrations are final-phase targets unless the instructor explicitly moves them earlier. Current code calls Supabase directly; that alone does not demonstrate a team-owned REST/GraphQL endpoint.
+Source code now includes a Resend email integration, direct Supabase PostgREST REST/RPC checks, and webhook functions. Verify deployed secrets, trigger setup, and live behavior before claiming they work in the target project. The PostgREST call is not a custom team-owned API, and no GraphQL implementation exists.
 
 ### Final checklist (maps to rubric, 100 pts)
 - [ ] **A. Running app (15):** runs from a fresh clone using the README only; full CRUD on all modules
@@ -45,15 +45,18 @@ src/
   pages/        Login, Register, resident screens, ProfileSettings, AdminApp, admin screens
   components/   shared UI, notifications, issue details
   lib/          supabase.js (shared Supabase client)
+  services/     domain services for auth, admin, issues, integrations, notifications, profiles, staff, and storage
 supabase/
   migration/    numbered SQL scripts (see README for apply order)
+  functions/    send-test-email, test-webhook, issue-created-webhook
+  setup/        issue_webhook.sql (database trigger setup)
 docs/
   architecture.md, mid-phase-assessment.md
 .env            local secrets (NEVER committed)
 .env.example    placeholders only (committed)
 README.md
 ```
-**Current implementation:** UI modules call the shared Supabase client directly. Keep authorization in database policies/functions; UI role checks are not a security boundary. A service layer can be introduced when extracting or reusing data logic.
+**Current implementation:** UI modules use domain functions in `src/services/`, which import the shared Supabase client. The Integration Test page intentionally uses direct `fetch` calls for a PostgREST GET and RPC POST. Keep authorization in database policies/functions; UI role checks are not a security boundary.
 
 ## 4. Design rules
 - Keep the existing look: white cards, indigo/blue palette, rounded corners, sidebar, hero banner.
@@ -75,79 +78,37 @@ Rules:
 - **Enable RLS on every table.** No table without policies.
 - Roles are checked in the database/server, not only hidden in the UI.
 
-```sql
-alter table issues enable row level security;
-alter table profiles enable row level security;
-
--- residents: insert only as themselves
-create policy "insert own" on issues for insert to authenticated
-  with check (user_id = auth.uid());
-
--- everyone signed in can read (community board)
-create policy "read all" on issues for select to authenticated using (true);
-
--- owners delete their own; trusted staff update assigned issues
-create policy "delete own" on issues for delete to authenticated
-  using (user_id = auth.uid());
-
-create policy "staff update" on issues for update to authenticated
-  using (assigned_to = auth.uid() or exists (
-    select 1 from profiles p where p.id = auth.uid() and p.role in ('staff', 'admin')
-  ));
-
--- DB-level input checks (server-side validation)
-alter table issues
-  add constraint title_len check (char_length(title) between 3 and 150),
-  add constraint desc_len check (char_length(description) between 5 and 2000),
-  add constraint status_valid check (status in ('Pending','In Progress','Resolved'));
-```
+Use the numbered migrations as the source of truth for current RLS, grants, triggers, and constraints; do not copy simplified permissive policies into the project.
 Also: a user must not be able to change their own `role` or verification status. Self-service edits are limited to profile details; changing an approved resident's address returns the account to pending review.
 
 Public staff signup is an application, not role assignment: every new account starts as resident/pending, and `requested_role` only records review intent. A staff applicant uploads official proof; an administrator reviews it and approves through the protected admin workflow. Do not grant roles from signup metadata or email addresses. If email confirmation is enabled, applicants confirm and sign in first, then upload proof from the pending-approval page.
 
-## 6. Future service-layer pattern (JavaScript)
-The current app has a shared client in `src/lib/supabase.js`. An extracted service should import that client and return friendly errors:
+## 6. Services layer (JavaScript)
+The app's service modules import the shared client in `src/lib/supabase.js`. Keep new Supabase database, Storage, and Edge Function calls in the corresponding service module. Follow existing result/error handling; do not assume every service throws or returns a friendly message.
 ```js
 import { supabase } from '../lib/supabase'
 
-export async function createIssue(input) {
-  const { data: { user } } = await supabase.auth.getUser()
-  const { error } = await supabase.from('issues').insert({ ...input, user_id: user.id })
-  if (error) { console.error(error); throw new Error('Could not save the issue.') }
+export function createIssue(issue) {
+  return supabase.from('issues').insert(issue)
 }
-
-export async function getMyIssues() {
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data, error } = await supabase.from('issues').select('*')
-    .eq('user_id', user.id).order('created_at', { ascending: false })
-  if (error) { console.error(error); throw new Error('Could not load your issues.') }
-  return data
-}
-
-export async function countByStatus(status) {
-  const { count } = await supabase.from('issues')
-    .select('*', { count: 'exact', head: true }).eq('status', status)
-  return count ?? 0
-}
-// also: updateIssue, deleteIssue, getAllIssues, getRecentIssues(5)
 ```
-Page pattern: `useEffect` -> call service -> set `loading`, `error`, `data` state.
+Current service domains include `auth`, `admin`, `issues`, `integrations`, `notifications`, `profiles`, `staff`, and `storage`. Pages/components call these functions and handle the returned Supabase result according to the existing pattern.
 
 ## 7. Integrations skill (the 30-point section)
 Every integration must **run live**, be built/explained by one member, and appear on an **Integration Test page** (`/integration-test`) with a button for each.
 
-| # | Integration | Pts | BarangayFix plan |
+| # | Integration | Pts | Current code |
 |---|---|---|---|
-| 1 | **Third-party API** | 10 | Edge Function sends an email/SMS (e.g. Resend email) to the resident when status changes. Called from the **server side**; the API key lives in Edge Function secrets. |
-| 2 | **REST or GraphQL** (pick ONE, decide as a group) | 10 | REST: full CRUD on `issues` with correct methods (GET/POST/PUT/DELETE) and status codes (200, 201, 400, 401, 404). GraphQL: queries + mutations for CRUD, plus one query returning nested data (issue + reporter) asking only for needed fields. |
-| 3 | **RPC** | 5 | The app now uses `admin_update_profile` and `create_issue_notification` PostgreSQL RPC functions. The planned `get_daily_summary()` function is a separate final-rubric enhancement. |
-| 4 | **Webhook** | 5 | Planned: database webhook on `issues` insert -> Edge Function that does real work (e.g. notify officials by email). Must check a secret header and return **401** if missing/wrong. |
+| 1 | **Third-party API** | 10 | `send-test-email` verifies the caller JWT and sends a test email only to the caller via Resend. `issue-created-webhook` also sends new-issue emails to approved officials. |
+| 2 | **REST** | 10 | `IntegrationTest.jsx` directly sends an authenticated GET to Supabase PostgREST `/rest/v1/issues`. Normal service queries also use PostgREST via Supabase JS. This is not a custom team-owned API; no GraphQL implementation exists. |
+| 3 | **RPC** | 5 | The test page directly POSTs to `/rest/v1/rpc/getDailySummary`; service modules call database RPCs including `admin_update_profile`, `admin_assign_issue`, `create_issue_notification`, and `update_issue_status`. |
+| 4 | **Webhook** | 5 | `supabase/setup/issue_webhook.sql` creates an `issues` INSERT trigger that calls `issue-created-webhook` through `pg_net`. The function checks `x-webhook-secret`; `test-webhook` verifies JWT and official status before making the server-side call. |
 
 Notes:
-- The webhook and the third-party call can share the same email feature, but each must be demonstrable on its own.
-- Plain `supabase.from(...)` calls from the client may not count as "your own REST/GraphQL API". **Ask the instructor**, or build a small Edge Function API (`/functions/v1/api/issues`) to be safe.
-- Add rate/retry limits on outside calls (e.g. max 3 retries, 5s timeout).
-- Show friendly fallback if the third-party service is down; the app must not crash.
+- Both email-sending functions (`send-test-email` and `issue-created-webhook`) call the Resend Email API with an 8-second timeout and up to two retries for network errors or 5xx responses. `send-test-email` also limits each verified user to one email per 60 seconds in an in-memory map.
+- The test webhook and issue-created webhook can send real emails. The Integration Test page requires confirmation before calling the webhook test.
+- Supabase PostgREST is REST usage, but confirm with the instructor whether it satisfies the rubric's REST item; do not describe it as a separate custom API.
+- Set the required Edge Function secrets and apply the database webhook setup script before claiming the deployed integration works.
 
 ## 8. Security skill (25 pts, tested live)
 
@@ -176,7 +137,7 @@ Notes:
 ## 9. Documentation skill (5 pts)
 - **README (1):** setup steps that work from a fresh clone + env variable **names only**.
 - **docs/architecture.md (2):** diagram, why monolithic, tradeoff accepted, security measures used.
-- **docs/api-contract.md (1):** every REST endpoint (or GraphQL query/mutation), the RPC, and the webhook, each with sample request and response.
+- **API_CONTRACT.md (1):** document the current PostgREST query, database RPCs, Edge Functions, and webhook with sample requests/responses; distinguish source implementation from deployed configuration.
 - **GitHub workflow (1):** feature branches, reviewed pull requests, commits from **every** member.
 - Save `npm audit` output (e.g. `docs/npm-audit.txt`) and add the instructor as a repo collaborator.
 
@@ -195,6 +156,6 @@ Notes:
 - Read existing files first. Do not redesign the UI.
 - One task at a time; say which files changed and how to test.
 - Keep explanations short and code commented at 3rd-year level.
-- Keep authorization in RLS/RPCs. If adding a service layer, extract Supabase calls into `src/services` and update `docs/architecture.md`.
+- Keep authorization in RLS/RPCs. Put new Supabase database, Storage, and function calls in the existing `src/services/` modules and update `docs/architecture.md` when architecture changes.
 - Never put secrets in code, never fake an integration, never skip RLS.
 - If a file, table, or requirement is unclear, **ask** instead of guessing.

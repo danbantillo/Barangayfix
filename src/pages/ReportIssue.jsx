@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createIssue } from '../services/issues'
-import { getPublicUrl, removeFiles, uploadIssuePhoto } from '../services/storage'
+import { removeFiles, uploadIssuePhoto } from '../services/storage'
 
 // ReportIssue.jsx
 // Lets a logged-in user submit a new barangay issue (with an optional photo).

@@ -92,3 +92,32 @@ export function deleteMyIssue(issueId, userId) {
     .select('id')
     .maybeSingle()
 }
+
+export async function updateMyIssue(issueId, userId, details) {
+  const { data, error } = await supabase
+    .from('issues')
+    .update({
+      title: details.title,
+      description: details.description,
+      category: details.category,
+      location: details.location,
+    })
+    .eq('id', issueId)
+    .eq('user_id', userId)
+    .select('id')
+    .maybeSingle()
+
+  if (error) throw error
+  return data
+}
+
+export function deleteMyIssueComment(updateId, userId) {
+  return supabase
+    .from('issue_updates')
+    .delete()
+    .eq('id', updateId)
+    .eq('user_id', userId)
+    .is('status_change', null)
+    .select('id')
+    .maybeSingle()
+}

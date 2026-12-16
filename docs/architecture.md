@@ -1,48 +1,65 @@
 # BarangayFix Architecture
 
-**Architecture:** Monolithic web application
-**Stack:** React, Vite, Supabase Auth, PostgreSQL, Storage, and Realtime
+**Architecture:** Monolithic web application with Supabase-managed backend services
+**Stack:** React, Vite, Supabase Auth, PostgREST/PostgreSQL, Storage, and Edge Functions
 
 ## System overview
 
-BarangayFix is one browser application with one deployable frontend. React renders the resident and administrator experiences. A shared Supabase client authenticates users and sends database, storage, and realtime requests to Supabase. PostgreSQL row-level security is responsible for data authorization; hiding a page or control in React is not an authorization boundary.
+BarangayFix has one browser frontend. UI modules use domain functions in `src/services/`; those modules share `src/lib/supabase.js` for Auth, PostgREST, Storage, and Edge Function calls. PostgreSQL row-level security is responsible for data authorization; hiding a page or control in React is not an authorization boundary. `NotificationBell` refreshes with polling; the source has no Supabase Realtime subscription. `AuthGate` renders the Integration Test route only for approved staff and administrators.
 
-The current UI modules call Supabase directly rather than using a separate `services/` layer. This keeps the current project small, but couples screens to database table names. If the project grows, extract data operations into service modules as a separate architecture improvement.
+`IntegrationTest.jsx` deliberately uses direct `fetch` calls for a GET to `/rest/v1/issues` and a POST to `/rest/v1/rpc/getDailySummary`; its email and webhook tests call through `src/services/integrations.js`.
 
 ```mermaid
 flowchart LR
-    Browser["Browser"]
-    AuthGate["AuthGate<br/>session and profile"]
-    Resident["Resident app<br/>dashboard, reporting, community"]
-    Admin["Admin and staff app<br/>verification, assignment, field tasks"]
-    Components["Shared components<br/>notifications, issue timeline"]
-    Client["Shared Supabase client<br/>src/lib/supabase.js"]
+    Browser["Browser UI"]
+    AuthGate["AuthGate"]
+    Screens["Resident, staff, admin screens"]
+    IntegrationTest["IntegrationTest"]
+    Services["src/services/*"]
+    Client["Shared Supabase client"]
     Auth["Supabase Auth"]
-    Database[("PostgreSQL<br/>profiles, issues, issue_updates, notifications")]
-    Storage["Supabase Storage<br/>proofs, avatars, issue photos"]
-    Realtime["Supabase Realtime<br/>notification inserts"]
+    PostgREST["Supabase PostgREST"]
+    Database[("PostgreSQL<br/>RLS and RPC functions")]
+    Storage["Supabase Storage"]
+    TestWebhook["test-webhook<br/>JWT + official check"]
+    IssueWebhook["issue-created-webhook<br/>shared-secret check"]
+    EmailTest["send-test-email"]
+    Trigger["issues INSERT trigger<br/>supabase/setup/issue_webhook.sql"]
+    PgNet["pg_net"]
+    Resend["Resend Email API"]
 
     Browser --> AuthGate
     AuthGate --> Auth
-    AuthGate --> Resident
-    AuthGate --> Admin
-    Resident --> Client
-    Admin --> Client
-    Components --> Client
+    AuthGate --> Screens
+    AuthGate --> IntegrationTest
+    Screens --> Services
+    IntegrationTest --> Services
+    Services --> Client
     Client --> Auth
-    Client --> Database
+    Client --> PostgREST
+    PostgREST --> Database
     Client --> Storage
-    Client --> Realtime
+    IntegrationTest -. "direct GET / POST" .-> PostgREST
+    Services --> EmailTest
+    Services --> TestWebhook
+    TestWebhook --> PostgREST
+    TestWebhook --> IssueWebhook
+    Trigger --> PgNet
+    PgNet --> IssueWebhook
+    EmailTest --> Resend
+    IssueWebhook --> PostgREST
+    IssueWebhook --> Resend
 ```
 
 ## Main workflows
 
 1. A resident signs up or an official submits a staff application. Every public signup starts with resident-level, pending access. Applicants upload residency proof or official credentials; an administrator reviews and approves or rejects the application.
-2. An approved resident creates an issue. Residents can read the community board and their own reports.
-3. An administrator assigns an issue to staff and updates its status. The report owner and assigned staff can post issue updates.
-4. The app creates notifications for issue participants. Notification inserts and administrator profile changes use database RPC functions so the database can check authorization.
-5. Notification updates appear through Supabase Realtime, with polling as a refresh fallback.
-6. Signed-in users can update their own name, address, and profile photo. A verified resident who changes their address returns to pending review.
+2. Screen components call `src/services/issues.js`, `profiles.js`, `staff.js`, and related modules to create, read, and update Supabase records. Approved residents can edit their own pending report details; RLS and database triggers enforce the allowed fields and status.
+3. Admin assignment, profile management, notification creation, and official status changes use database RPCs through service modules. Plain issue comments use the issue service.
+4. `NotificationBell` polls notifications every three seconds through `src/services/notifications.js`; it does not subscribe to Realtime.
+5. The Integration Test page calls the Resend test-email Edge Function, directly queries PostgREST for its REST/RPC checks, and invokes the official-only `test-webhook` function.
+6. `supabase/setup/issue_webhook.sql` defines an `issues` INSERT trigger which uses `pg_net` to call `issue-created-webhook`. That function checks `x-webhook-secret`, looks up approved staff/admin email addresses with the service-role client, then sends mail via Resend.
+7. Signed-in users can update their own name, address, and profile photo. A verified resident who changes their address returns to pending review.
 
 ## Data model
 
@@ -53,29 +70,30 @@ flowchart LR
 | `issue_updates` | Progress notes and photos associated with an issue, including the author and optional status change. |
 | `notifications` | Per-user notification messages linked to an issue, with a `read` flag. |
 
-The ordered database scripts are in `supabase/migration/`. Apply migrations 001, 002, 003_profiles_storage, 005 through 014 in order, following the [README setup steps](../README.md). `003-fix_safe_rerun.sql` is a repair script, and `004_make_admin.sql` is a one-off administrator setup script—not part of the normal sequence. Migration 014 restores the admin assignment RPC and creates notifications for approved admins when reports are submitted.
+The ordered database scripts are in `supabase/migration/`; use the complete sequence in the [README setup steps](../README.md). `003-fix_safe_rerun.sql` is conditional repair material, and `004_make_admin.sql` is a one-time operator template. Later migrations add security helpers, RPCs, pending-report edits, delete policies, and tighter Storage listing access.
 
 ## Authorization and security
 
 - Supabase Auth provides user sessions. `AuthGate` restores a session on reload and routes by the profile’s database role and verification status.
-- RLS is enabled on the application tables by the migration scripts. Residents can read the community issue board and delete only their own issues; administrators can manage profiles; staff and administrators can update issues according to role and assignment policies.
+- RLS is enabled on the application tables by the migration scripts. Residents can read the community issue board, edit their own pending report details, and delete their own issues; staff and administrators can update issues according to role and assignment policies.
 - Migration 007 removes client-side profile insertion, limits self-service profile updates to editable fields, and routes role/verification changes through `admin_update_profile`.
 - Migration 008 returns approved residents to pending review when their address changes.
 - Migration 009 stores staff application intent separately from the account role. New signups always start as resident/pending, and the admin RPC will only grant staff/admin roles to approved accounts. Staff applications must include proof before an administrator can approve them.
 - `AuthGate` mounts administrator/staff tools only for accounts with both an elevated role and approved verification status.
 - `staff_directory` exposes only staff/admin IDs, names, and roles to authenticated users; private profile details remain available only to the profile owner and administrators.
-- Report deletion is restricted to the report owner by RLS.
+- Report and notification deletion are restricted by owner-scoped RLS policies. Issue-update deletion is limited to the author's plain rows (`status_change IS NULL`), so status history cannot be deleted through the authenticated policy.
 - `create_issue_notification` checks report participation and recipient eligibility before inserting notifications. Issue-update inserts check the signed-in author’s profile role and relationship to the issue.
+- Edge Functions keep `RESEND_API_KEY`, `WEBHOOK_SECRET`, and the service-role key server-side. `issue-created-webhook` returns 401 when the shared secret is missing or invalid; `send-test-email` verifies the user's JWT and sends only to that user's email.
 - The browser uses only `VITE_SUPABASE_URL` and the public anon key. Never put a service-role key or third-party secret in frontend code.
 
 These policies must be applied to the Supabase project and verified with separate resident and administrator/staff accounts; source files alone do not prove the live project is configured correctly.
 
 ## Architecture choice and tradeoff
 
-A monolith fits a small, single-purpose class project: one frontend, one repository, and one deployment are easier for a three-person team to build and demonstrate than multiple services. Supabase supplies managed authentication, persistence, file storage, and realtime delivery.
+A monolith fits a small, single-purpose class project: one frontend and one repository are easier for a three-person team to build and demonstrate than a fleet of application services. Supabase supplies managed authentication, persistence, and file storage; focused Edge Functions handle email and webhook work.
 
-The accepted tradeoff is that UI components currently contain Supabase queries and therefore know about database tables. This is straightforward for the current scope but makes reuse and automated testing harder. A service layer can be introduced if the project expands; it is not represented as an existing layer today.
+The service layer now keeps most Supabase calls out of UI components, but its modules are thin wrappers around Supabase JS and expose Supabase/PostgREST result shapes. The frontend remains coupled to Supabase schemas and policies; `IntegrationTest` also calls PostgREST directly to demonstrate the REST and RPC checks. The Edge Functions are focused integrations, not a general-purpose application API.
 
 ## Integration scope
 
-Implemented integrations include Supabase Auth, database access, Storage, Realtime, and the `admin_update_profile` and `create_issue_notification` PostgreSQL RPC functions. There is not yet a third-party API, a team-owned REST/GraphQL endpoint, or a webhook. The final-project rubric’s four-integration requirements should be tracked as final-phase work unless the instructor requires an earlier milestone.
+The source implements Supabase Auth, PostgREST database access, Storage, PostgreSQL RPCs, and three Edge Functions: `send-test-email`, `test-webhook`, and `issue-created-webhook`. Both email functions call the Resend Email API; the issue-created webhook is configured by the database trigger script. The Integration Test page uses a direct PostgREST GET for REST and a direct POST to `/rest/v1/rpc/getDailySummary` for RPC. This is Supabase's REST interface, not a separate team-owned REST API; no GraphQL implementation exists. Deployment, secrets, and live webhook delivery still require setup and verification using the README.

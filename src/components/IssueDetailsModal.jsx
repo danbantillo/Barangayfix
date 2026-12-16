@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createIssueUpdate, fetchIssueDetails, fetchIssueUpdates, updateIssueStatus } from '../services/issues'
+import { createIssueUpdate, deleteMyIssueComment, fetchIssueDetails, fetchIssueUpdates, updateIssueStatus } from '../services/issues'
 import { fetchAdminProfiles, fetchStaffById } from '../services/staff'
 import { createIssueNotification } from '../services/notifications'
 import { getPublicUrl, removeFiles, uploadIssuePhoto } from '../services/storage'
@@ -22,6 +22,8 @@ export default function IssueDetailsModal({
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deletingUpdateId, setDeletingUpdateId] = useState(null)
 
   // Form state for posting a new update
   const [caption, setCaption] = useState('')
@@ -248,6 +250,27 @@ export default function IssueDetailsModal({
     }
   }
 
+  async function handleDeleteUpdate(update) {
+    if (!window.confirm('Delete this comment? This cannot be undone.')) return
+
+    setDeletingUpdateId(update.id)
+    setDeleteError('')
+    try {
+      const { data, error } = await deleteMyIssueComment(update.id, currentUser.id)
+      if (error) throw error
+      if (!data) {
+        setDeleteError('This comment was not deleted. It may already have been removed.')
+        return
+      }
+      setUpdates((current) => current.filter((item) => item.id !== update.id))
+    } catch (error) {
+      console.error('Could not delete issue comment:', error)
+      setDeleteError('Could not delete this comment. Please try again.')
+    } finally {
+      setDeletingUpdateId(null)
+    }
+  }
+
   return (
     <div className="idm-backdrop" onClick={onClose}>
       <div className="idm-modal" onClick={(e) => e.stopPropagation()}>
@@ -315,6 +338,7 @@ export default function IssueDetailsModal({
                   <span>📋 Comments &amp; Official Progress</span>
                   <span className="idm-count-badge">{updates.length}</span>
                 </h3>
+                {deleteError && <p className="alert-error" role="alert">{deleteError}</p>}
 
             {!loading && updates.length === 0 && (
               <div className="idm-no-updates">
@@ -357,6 +381,17 @@ export default function IssueDetailsModal({
                             timeStyle: 'short',
                           })}
                         </span>
+                        {up.status_change === null && up.user_id === currentUser?.id && (
+                          <button
+                            type="button"
+                            className="button button-outline"
+                            style={{ padding: '4px 8px', fontSize: 12 }}
+                            disabled={deletingUpdateId === up.id}
+                            onClick={() => handleDeleteUpdate(up)}
+                          >
+                            {deletingUpdateId === up.id ? 'Deleting…' : 'Delete'}
+                          </button>
+                        )}
                       </div>
 
                       {up.status_change && (

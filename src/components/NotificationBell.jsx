@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  fetchNotifications,
+  deleteMyNotification,
+  fetchNotifications as fetchUserNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/notifications'
@@ -31,6 +32,7 @@ export default function NotificationBell({ user, onSelectIssue }) {
   const [isOpen, setIsOpen]               = useState(false)
   const [toast, setToast]                 = useState(null)
   const [errorMessage, setErrorMessage]   = useState('')
+  const [deletingNotificationId, setDeletingNotificationId] = useState(null)
   const bellRef                           = useRef(null)
   const initialLoadedRef                  = useRef(false)
   const knownIdsRef                       = useRef(new Set())
@@ -52,7 +54,7 @@ export default function NotificationBell({ user, onSelectIssue }) {
   const fetchNotifications = useCallback(async () => {
     if (!userId) return
     try {
-      const { data, error } = await fetchNotifications(userId)
+      const { data, error } = await fetchUserNotifications(userId)
 
       if (error) throw error
       if (!data) return
@@ -99,6 +101,28 @@ export default function NotificationBell({ user, onSelectIssue }) {
       setErrorMessage('Could not update notification status.')
     }
   }, [userId])
+
+  async function deleteNotification(notificationId) {
+    setDeletingNotificationId(notificationId)
+    setErrorMessage('')
+    try {
+      const { data, error } = await deleteMyNotification(notificationId, userId)
+      if (error) throw error
+      if (!data) {
+        setErrorMessage('This notification was not deleted. It may already have been removed.')
+        return
+      }
+
+      setNotifications((prev) => prev.filter((notification) => notification.id !== notificationId))
+      knownIdsRef.current.delete(notificationId)
+      setToast((current) => current?.id === notificationId ? null : current)
+    } catch (error) {
+      console.error('Could not delete notification:', error)
+      setErrorMessage('Could not delete this notification. Please try again.')
+    } finally {
+      setDeletingNotificationId(null)
+    }
+  }
 
   useEffect(() => {
     if (!userId) return undefined
@@ -189,6 +213,18 @@ export default function NotificationBell({ user, onSelectIssue }) {
                     </span>
                   </div>
                   <p className="notif-item-msg">{n.message}</p>
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    style={{ padding: '2px 6px', fontSize: 12 }}
+                    disabled={deletingNotificationId === n.id}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      deleteNotification(n.id)
+                    }}
+                  >
+                    {deletingNotificationId === n.id ? 'Deleting…' : 'Delete'}
+                  </button>
                 </div>
               ))
             )}

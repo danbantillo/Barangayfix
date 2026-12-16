@@ -31,3 +31,13 @@ export function markAllNotificationsRead(userId) {
     .update({ read: true })
     .eq('user_id', userId)
 }
+
+export function deleteMyNotification(notificationId, userId) {
+  return supabase
+    .from('notifications')
+    .delete()
+    .eq('id', notificationId)
+    .eq('user_id', userId)
+    .select('id')
+    .maybeSingle()
+}

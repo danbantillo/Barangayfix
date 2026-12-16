@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getSession } from '../services/auth'
-import { sendTestEmail } from '../services/integrations'
+import { sendTestEmail, testWebhook as invokeWebhookTest } from '../services/integrations'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-export default function IntegrationTest({ user }) {
+export default function IntegrationTest() {
   const navigate = useNavigate()
-  const [webhookSecret, setWebhookSecret] = useState('')
+  const [webhookConfirmed, setWebhookConfirmed] = useState(false)
   const [busyKey, setBusyKey] = useState('')
   const [results, setResults] = useState({})
 
@@ -85,26 +85,8 @@ export default function IntegrationTest({ user }) {
 
   function testWebhook() {
     return runTest('webhook', async () => {
-      const headers = { 'Content-Type': 'application/json' }
-      if (webhookSecret.trim()) {
-        headers['x-webhook-secret'] = webhookSecret.trim()
-      }
-
-      const response = await fetch(`${supabaseUrl}/functions/v1/issue-created-webhook`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          type: 'INSERT',
-          table: 'issues',
-          record: {
-            id: 0,
-            title: 'Integration test issue ping',
-            category: 'Test',
-            location: 'Brgy. Ampayon',
-          },
-        }),
-      })
-      return readRawResponse(response)
+      const { data, error } = await invokeWebhookTest()
+      return { data, error }
     })
   }
 
@@ -124,26 +106,23 @@ export default function IntegrationTest({ user }) {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gap: 10, marginBottom: 20 }}>
-        <label style={{ display: 'grid', gap: 4 }}>
-          <span>Webhook secret header (optional — leave blank to test 401)</span>
-          <input
-            type="password"
-            value={webhookSecret}
-            onChange={(e) => setWebhookSecret(e.target.value)}
-            placeholder="x-webhook-secret"
-            style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 4 }}
-          />
-        </label>
-      </div>
-
       <div style={{ display: 'grid', gap: 16 }}>
         {tests.map((item) => (
           <section key={item.key} style={{ border: '1px solid #cbd5e1', borderRadius: 6, padding: 12 }}>
+            {item.key === 'webhook' && (
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+                <input
+                  type="checkbox"
+                  checked={webhookConfirmed}
+                  onChange={(event) => setWebhookConfirmed(event.target.checked)}
+                />
+                <span>This test will send real emails. Confirm before continuing.</span>
+              </label>
+            )}
             <button
               type="button"
               onClick={item.run}
-              disabled={busyKey === item.key}
+              disabled={busyKey === item.key || (item.key === 'webhook' && !webhookConfirmed)}
               style={{ padding: '8px 14px', fontWeight: 600 }}
             >
               {busyKey === item.key ? 'Calling…' : item.label}
