@@ -1,0 +1,480 @@
+import { useCallback, useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase'
+
+// IssueDetailsModal.jsx
+// Displays full issue details, assigned officer info, and a live timeline
+// of comments, progress updates, and photos.
+// Residents can comment; staff and admins can post progress updates.
+
+export default function IssueDetailsModal({
+  issue,
+  currentUser,
+  currentProfile,
+  onClose,
+  onIssueUpdated,
+}) {
+  const [updates, setUpdates] = useState([])
+  const [activeIssue, setActiveIssue] = useState(null)
+  const [assignedStaff, setAssignedStaff] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
+
+  // Form state for posting a new update
+  const [caption, setCaption] = useState('')
+  const [newStatus, setNewStatus] = useState('Pending')
+  const [photoFile, setPhotoFile] = useState(null)
+  const [photoPreview, setPhotoPreview] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [activePhoto, setActivePhoto] = useState(null)
+
+  const isStaffOrAdmin =
+    currentProfile?.role === 'admin' ||
+    currentProfile?.role === 'staff'
+
+  const isAssignee =
+    activeIssue?.assigned_to && activeIssue?.assigned_to === currentUser?.id
+
+  const canPostUpdate =
+    Boolean(activeIssue) &&
+    (isStaffOrAdmin || isAssignee || activeIssue?.user_id === currentUser?.id)
+  const issueId = issue?.id
+  const entryLabel = isStaffOrAdmin ? 'progress update' : 'comment'
+
+  const reportPhotoPath = activeIssue?.photo_path
+  const reportPhotoUrl = reportPhotoPath
+    ? supabase.storage.from('issue-photos').getPublicUrl(reportPhotoPath).data.publicUrl
+    : null
+
+  const loadDetails = useCallback(async () => {
+    if (!issueId) return null
+    try {
+      const [issueResult, updatesResult] = await Promise.all([
+        supabase.from('issues').select('*').eq('id', issueId).maybeSingle(),
+        supabase.from('issue_updates').select('*').eq('issue_id', issueId).order('created_at', { ascending: true }),
+      ])
+      if (issueResult.error) throw issueResult.error
+      if (updatesResult.error) throw updatesResult.error
+      if (!issueResult.data) throw new Error('This report could not be found.')
+
+      let staffData = null
+      if (issueResult.data.assigned_to) {
+        const { data, error } = await supabase
+          .from('staff_directory')
+          .select('id, full_name, role')
+          .eq('id', issueResult.data.assigned_to)
+          .maybeSingle()
+        if (error) throw error
+        staffData = data
+      }
+      return {
+        issue: issueResult.data,
+        updates: updatesResult.data || [],
+        assignedStaff: staffData,
+      }
+    } catch (error) {
+      throw new Error('Could not load issue details.', { cause: error })
+    }
+  }, [issueId])
+
+  useEffect(() => {
+    let active = true
+    loadDetails().then((data) => {
+      if (!active || !data) return
+      setActiveIssue(data.issue)
+      setNewStatus(data.issue.status || 'Pending')
+      setUpdates(data.updates)
+      setAssignedStaff(data.assignedStaff)
+      setLoadError('')
+      setLoading(false)
+    }).catch((error) => {
+      if (!active) return
+      console.error('Could not load issue details:', error)
+      setActiveIssue(null)
+      setUpdates([])
+      setAssignedStaff(null)
+      setLoadError('Could not load this report’s details. You may not have access to it.')
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [loadDetails])
+
+  function handlePhotoSelect(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setActionError('Choose a JPG, PNG, or WebP image smaller than 5 MB.')
+      e.target.value = ''
+      return
+    }
+    setActionError('')
+    setPhotoFile(file)
+    setPhotoPreview(URL.createObjectURL(file))
+  }
+
+  async function handlePostUpdate(e) {
+    e.preventDefault()
+    if (!caption.trim() && !photoFile) return
+    setSubmitting(true)
+    setActionError('')
+    let statusWasUpdated = false
+
+    try {
+      const currentIssue = activeIssue
+      if (!currentIssue) {
+        throw new Error('Issue details are not loaded.')
+      }
+      const statusChanged = isStaffOrAdmin && newStatus !== currentIssue.status
+      let photoUrl = null
+
+      if (photoFile) {
+        const path = `${currentUser.id}/updates/${currentIssue.id}_${crypto.randomUUID()}.${ext}`
+        const { error: uploadErr } = await supabase.storage
+          .from('issue-photos')
+          .upload(path, photoFile, { contentType: photoFile.type })
+        if (uploadErr) throw uploadErr
+        const { data: pubData } = supabase.storage.from('issue-photos').getPublicUrl(path)
+        photoUrl = pubData.publicUrl
+      }
+
+      const authorName =
+        currentProfile?.full_name ||
+        currentUser?.user_metadata?.full_name
+      const authorRole = currentProfile?.role || 'resident'
+      let adminProfiles = []
+
+      if (authorRole !== 'admin') {
+        const { data, error } = await supabase
+          .from('staff_directory')
+          .select('id')
+          .eq('role', 'admin')
+        if (error) throw error
+        adminProfiles = data || []
+      }
+
+      if (statusChanged) {
+        const { error: statusErr } = await supabase
+          .from('issues')
+          .update({ status: newStatus })
+          .eq('id', currentIssue.id)
+        if (statusErr) throw statusErr
+        statusWasUpdated = true
+        setActiveIssue((current) => ({ ...current, status: newStatus }))
+      }
+
+      const { data: newUpdate, error: updateErr } = await supabase
+        .from('issue_updates')
+        .insert({
+          issue_id: currentIssue.id,
+          user_id: currentUser?.id,
+          author_name: authorName,
+          author_role: authorRole,
+          caption: caption.trim(),
+          photo_url: photoUrl,
+          status_change: statusChanged ? newStatus : null,
+        })
+        .select()
+        .single()
+
+      if (updateErr) throw updateErr
+
+      const notifs = []
+
+      if (currentIssue.user_id && currentIssue.user_id !== currentUser?.id) {
+        notifs.push({
+          user_id: currentIssue.user_id,
+          title: statusChanged
+            ? `Status changed to ${newStatus}`
+            : `Update from ${authorName}`,
+          message: `${authorName} (${authorRole === 'staff' ? 'Barangay Officer' : authorRole}): "${caption.trim().slice(0, 80)}"`,
+          issue_id: currentIssue.id,
+        })
+      }
+
+      if (currentIssue.assigned_to && currentIssue.assigned_to !== currentUser?.id) {
+        notifs.push({
+          user_id: currentIssue.assigned_to,
+          title: `Update on "${currentIssue.title}"`,
+          message: `${authorName}: "${caption.trim().slice(0, 80)}"`,
+          issue_id: currentIssue.id,
+        })
+      }
+
+      if (authorRole !== 'admin') {
+        if (adminProfiles && adminProfiles.length > 0) {
+          for (const adm of adminProfiles) {
+            if (adm.id !== currentUser?.id) {
+              notifs.push({
+                user_id: adm.id,
+                title: `Report Update: "${currentIssue.title}"`,
+                message: `${authorName} (${authorRole}): "${caption.trim().slice(0, 80)}"`,
+                issue_id: currentIssue.id,
+              })
+            }
+          }
+        }
+      }
+
+      if (notifs.length > 0) {
+        const results = await Promise.all(notifs.map((notification) =>
+          supabase.rpc('create_issue_notification', {
+            target_user_id: notification.user_id,
+            notification_title: notification.title,
+            notification_message: notification.message,
+            target_issue_id: notification.issue_id,
+          })
+        ))
+        const notificationError = results.find((result) => result.error)?.error
+        if (notificationError) {
+          console.error('Update saved, but notifications could not be sent:', notificationError)
+          setActionError(`Your ${entryLabel} was saved, but one or more notifications could not be sent.`)
+        }
+      }
+
+      setUpdates((prev) => [...prev, newUpdate])
+      setCaption('')
+      setPhotoFile(null)
+      setPhotoPreview(null)
+      setNewStatus(newStatus)
+      if (onIssueUpdated) onIssueUpdated()
+    } catch (err) {
+      console.error('Could not post issue update:', err)
+      setActionError(statusWasUpdated
+        ? 'The status changed, but the progress update could not be saved.'
+        : `Could not post this ${entryLabel}. Please try again.`)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="idm-backdrop" onClick={onClose}>
+      <div className="idm-modal" onClick={(e) => e.stopPropagation()}>
+        {/* Header */}
+        <div className="idm-header">
+          <div className="idm-header-info">
+            {activeIssue ? (
+              <>
+                <div className="idm-tag-row">
+                  <span className="category-tag">{activeIssue.category}</span>
+                  <span className={`status ${activeIssue.status.toLowerCase().replace(/\s+/g, '-')}`}>
+                    {activeIssue.status}
+                  </span>
+                  <span className="idm-id-pill">Report #{activeIssue.id}</span>
+                </div>
+                <h2 className="idm-title">{activeIssue.title}</h2>
+                <p className="idm-location">📍 {activeIssue.location}</p>
+              </>
+            ) : (
+              <h2 className="idm-title">{loading ? 'Loading report…' : 'Report unavailable'}</h2>
+            )}
+          </div>
+          <button className="idm-close-btn" onClick={onClose} aria-label="Close">
+
+          </button>
+        </div>
+
+        {/* Content Body */}
+        <div className="idm-body">
+          {loading && <p className="loading-state">Loading report details…</p>}
+          {!loading && loadError && <p className="alert-error" role="alert">{loadError}</p>}
+
+          {/* Main info panel (only rendered from RLS-verified DB response) */}
+          {!loading && !loadError && activeIssue && (
+            <>
+              <div className="idm-desc-box">
+                <h4>Description</h4>
+                <p>{activeIssue.description}</p>
+                {reportPhotoUrl && (
+                  <div className="idm-t-photo-wrap">
+                    <img
+                      src={reportPhotoUrl}
+                      alt="Photo attached to this report"
+                      className="idm-t-photo"
+                      onClick={() => setActivePhoto(reportPhotoUrl)}
+                    />
+                    <span className="idm-photo-hint">🔍 Click to zoom</span>
+                  </div>
+                )}
+                <div className="idm-meta-footer">
+                  <span>📅 Reported on {new Date(activeIssue.created_at).toLocaleDateString('en-PH', { dateStyle: 'medium' })}</span>
+                  {assignedStaff ? (
+                    <span className="idm-officer-pill">
+                      Assigned officer: <strong>{assignedStaff.full_name}</strong> ({assignedStaff.role})
+                    </span>
+                  ) : (
+                    <span className="idm-unassigned-pill">⏳ Awaiting Officer Assignment</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Progress & Live Timeline */}
+              <div className="idm-timeline-section">
+                <h3 className="idm-timeline-title">
+                  <span>📋 Comments &amp; Official Progress</span>
+                  <span className="idm-count-badge">{updates.length}</span>
+                </h3>
+
+            {!loading && updates.length === 0 && (
+              <div className="idm-no-updates">
+                <span className="idm-nu-icon">💬</span>
+                <p>{isStaffOrAdmin ? 'No progress updates posted yet.' : 'No comments yet.'}</p>
+                <small>
+                  {isStaffOrAdmin
+                    ? 'Post an official status note or progress update below.'
+                    : 'Start the conversation with the barangay team below.'}
+                </small>
+              </div>
+            )}
+
+            {!loading && updates.length > 0 && (
+              <div className="idm-timeline-list">
+                {updates.map((up) => {
+                  const isOfficer = up.author_role === 'staff' || up.author_role === 'officer'
+                  const isAdminRole = up.author_role === 'admin'
+
+                  return (
+                    <div
+                      key={up.id}
+                      className={`idm-t-card ${isOfficer ? 'idm-t-officer' : ''} ${isAdminRole ? 'idm-t-admin' : ''}`}
+                    >
+                      <div className="idm-t-top">
+                        <div className="idm-t-author">
+                          <span className="idm-t-avatar">
+                            {up.author_name?.trim().charAt(0).toUpperCase() || '?'}
+                          </span>
+                          <div>
+                            <strong>{up.author_name}</strong>
+                            <span className={`idm-t-role-pill role-${up.author_role}`}>
+                              {up.author_role === 'staff' ? 'Barangay Officer' : up.author_role}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="idm-t-time">
+                          {new Date(up.created_at).toLocaleString([], {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })}
+                        </span>
+                      </div>
+
+                      {up.status_change && (
+                        <div className="idm-t-status-change">
+                          🔄 Changed status to <strong>{up.status_change}</strong>
+                        </div>
+                      )}
+
+                      <p className="idm-t-caption">{up.caption}</p>
+
+                      {up.photo_url && (
+                        <div className="idm-t-photo-wrap">
+                          <img
+                            src={up.photo_url}
+                            alt="Progress inspection"
+                            className="idm-t-photo"
+                            onClick={() => setActivePhoto(up.photo_url)}
+                          />
+                          <span className="idm-photo-hint">🔍 Click to zoom</span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Form to post updates */}
+          {canPostUpdate && (
+            <form onSubmit={handlePostUpdate} className="idm-update-form">
+              <h4>{isStaffOrAdmin ? '💬 Post Action or Progress Update' : '💬 Add a comment'}</h4>
+              {actionError && <p className="alert-error" role="alert">{actionError}</p>}
+
+              <div className="idm-form-row">
+                <textarea
+                  className="idm-caption-input"
+                  placeholder={isStaffOrAdmin
+                    ? 'Describe the inspection, repair progress, or action taken...'
+                    : 'Write a comment about this report...'}
+                  rows={3}
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                  required={!photoFile}
+                />
+              </div>
+
+              {/* Status selector (for admin/staff/assignee) */}
+              {isStaffOrAdmin && (
+                <div className="idm-status-row">
+                  <label>Update issue status:</label>
+                  <select
+                    className="idm-select"
+                    value={newStatus}
+                    onChange={(e) => setNewStatus(e.target.value)}
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="In Progress">In Progress (Ongoing Action)</option>
+                    <option value="Resolved">Resolved (Completed)</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Photo file picker */}
+              <div className="idm-photo-picker-row">
+                <label className="idm-file-label">
+                  {isStaffOrAdmin ? '📷 Attach photo of repair / progress' : '📷 Attach a photo'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handlePhotoSelect}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+                {photoFile && (
+                  <span className="idm-file-name">
+                    ✓ {photoFile.name}
+                    <button
+                      type="button"
+                      className="idm-remove-file"
+                      onClick={() => { setPhotoFile(null); setPhotoPreview(null) }}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                )}
+              </div>
+
+              {photoPreview && (
+                <div className="idm-preview-box">
+                  <img src={photoPreview} alt="Preview" />
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="button button-primary idm-submit-btn"
+                disabled={submitting || (!caption.trim() && !photoFile)}
+              >
+                {submitting
+                  ? (isStaffOrAdmin ? 'Posting Update…' : 'Posting Comment…')
+                  : (isStaffOrAdmin ? 'Post Official Update' : 'Post Comment')}
+              </button>
+            </form>
+          )}
+            </>
+          )}
+        </div>
+
+        {/* Photo zoom modal */}
+        {activePhoto && (
+          <div className="idm-zoom-backdrop" onClick={() => setActivePhoto(null)}>
+            <div className="idm-zoom-content">
+              <img src={activePhoto} alt="Enlarged inspection" />
+              <button className="idm-zoom-close" onClick={() => setActivePhoto(null)}>✕</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

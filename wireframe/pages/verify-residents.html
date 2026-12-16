@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Review resident and staff applications - BarangayFix grayscale wireframe." />
+    <title>Review applications - BarangayFix Wireframe</title>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="site-header page-header">
+      <a class="wordmark" href="../index.html" aria-label="Back to all screens"><span class="logo-box">B</span><span>BarangayFix <small>Wireframes</small></span></a>
+      <span class="header-note">Admin portal | Screen 09 of 14</span>
+      <a class="header-home" href="../index.html">All screens</a>
+    </header>
+    <main class="single-screen">
+      <section class="screen" id="review-applications">
+        <div class="screen-heading">
+          <div><p class="eyebrow">09 · Admin portal</p><h2>Review applications</h2></div>
+          <span class="screen-tag">Resident and staff verification queue</span>
+        </div>
+        <div class="app-preview">
+          <aside class="app-sidebar admin-sidebar">
+            <div class="brand-row"><span class="logo-box">BF</span><b>BarangayFix</b></div>
+            <a class="side-link" href="admin-dashboard.html">Dashboard</a>
+            <a class="side-link active" href="verify-residents.html">Review Applications</a>
+            <a class="side-link" href="all-users.html">All Users</a>
+            <a class="side-link" href="assign-reports.html">Assign Reports</a>
+            <a class="side-link" href="field-tasks.html">Field Inspections</a>
+            <a class="side-link" href="profile-settings.html">My Profile</a>
+          </aside>
+          <div class="app-main">
+            <header class="app-topbar">
+              <div><small>BARANGAYFIX ADMIN / APPLICATIONS</small><h3>Review Applications</h3></div>
+              <div class="user-actions"><span class="circle-placeholder">A</span><span>Administrator</span><button class="mock-button" type="button">Log out</button></div>
+            </header>
+            <div class="app-content">
+              <section class="content-card">
+                <div class="card-heading">
+                  <div><h4>Verification queue</h4><p>Review proof before approving a resident or granting staff access.</p></div>
+                  <button class="mock-button" type="button">Refresh</button>
+                </div>
+                <div class="tab-row"><span class="tab active">Pending&nbsp; 4</span><span class="tab">Approved&nbsp; 120</span><span class="tab">Rejected&nbsp; 2</span></div>
+                <article class="person-card">
+                  <span class="avatar-placeholder">JD</span>
+                  <div class="person-details">
+                    <b>Juan dela Cruz <span class="badge">Resident application</span></b>
+                    <span>juan@example.com</span>
+                    <small>Purok 2, Brgy. Ampayon · Proof of residency attached</small>
+                  </div>
+                  <div class="person-actions"><button class="mock-button" type="button">View proof</button><button class="mock-button primary" type="button">Approve Resident</button><button class="mock-button" type="button">Reject</button></div>
+                </article>
+                <article class="person-card">
+                  <span class="avatar-placeholder">MS</span>
+                  <div class="person-details">
+                    <b>Maria Santos <span class="badge">Staff application</span></b>
+                    <span>maria@example.com · Requested role: Staff</span>
+                    <small>Account remains resident/pending · Official ID or appointment proof attached</small>
+                  </div>
+                  <div class="person-actions"><button class="mock-button" type="button">View official proof</button><button class="mock-button primary" type="button">Approve Staff</button><button class="mock-button" type="button">Reject</button></div>
+                </article>
+                <article class="person-card">
+                  <span class="avatar-placeholder">PR</span>
+                  <div class="person-details">
+                    <b>Paolo Reyes <span class="badge">Staff application</span></b>
+                    <span>paolo@example.com · Requested role: Staff</span>
+                    <small>No proof uploaded · Approval disabled until proof is submitted</small>
+                  </div>
+                  <div class="person-actions"><button class="mock-button" type="button" disabled>View proof</button><button class="mock-button" type="button" disabled>Approve Staff</button></div>
+                </article>
+                <p class="substate-note">Approving a staff application sets the staff role and approved status together. Public signup metadata alone never grants elevated access.</p>
+              </section>
+            </div>
+          </div>
+        </div>
+      </section>
+      <nav class="page-nav" aria-label="Wireframe screen navigation"><a href="admin-dashboard.html"><small>PREVIOUS</small><b>admin dashboard</b></a><a class="page-index-link" href="../index.html">All wireframes</a><a href="all-users.html"><small>NEXT</small><b>all users</b></a></nav>
+    </main>
+  </body>
+</html>

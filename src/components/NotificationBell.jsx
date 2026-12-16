@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { supabase } from '../lib/supabase'
+
+function BellIcon({ className }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+      <path d="M10 21h4" />
+    </svg>
+  )
+}
+
+// NotificationBell.jsx
+// Notification bell for topbar. Polls every 3 seconds and lets users read/clear alerts.
+
+export default function NotificationBell({ user, onSelectIssue }) {
+  const [notifications, setNotifications] = useState([])
+  const [isOpen, setIsOpen]               = useState(false)
+  const [toast, setToast]                 = useState(null)
+  const [errorMessage, setErrorMessage]   = useState('')
+  const bellRef                           = useRef(null)
+  const initialLoadedRef                  = useRef(false)
+  const knownIdsRef                       = useRef(new Set())
+  const userId = user?.id
+
+  const handleIncomingNotification = useCallback((newNotif) => {
+    if (knownIdsRef.current.has(newNotif.id)) return
+    knownIdsRef.current.add(newNotif.id)
+
+    setNotifications((prev) => [newNotif, ...prev.filter((n) => n.id !== newNotif.id)])
+
+    // Show live floating toast pop-up
+    setToast(newNotif)
+    setTimeout(() => {
+      setToast((cur) => (cur?.id === newNotif.id ? null : cur))
+    }, 5500)
+  }, [])
+
+  const fetchNotifications = useCallback(async () => {
+    if (!userId) return
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(20)
+
+      if (error) throw error
+      if (!data) return
+
+      setErrorMessage('')
+      if (!initialLoadedRef.current) {
+        data.forEach((n) => knownIdsRef.current.add(n.id))
+        initialLoadedRef.current = true
+      } else {
+        const newlyArrived = data.find((n) => !n.read && !knownIdsRef.current.has(n.id))
+        if (newlyArrived) handleIncomingNotification(newlyArrived)
+        data.forEach((n) => knownIdsRef.current.add(n.id))
+      }
+
+      setNotifications(data)
+    } catch (error) {
+      console.error('Could not load notifications:', error)
+      setErrorMessage('Could not load notifications. Please try again.')
+    }
+  }, [handleIncomingNotification, userId])
+
+  const markAsRead = useCallback(async (id) => {
+    try {
+      const { error } = await supabase.from('notifications').update({ read: true }).eq('id', id)
+      if (error) throw error
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      )
+      setErrorMessage('')
+    } catch (error) {
+      console.error('Could not mark notification as read:', error)
+      setErrorMessage('Could not update notification status.')
+    }
+  }, [])
+
+  const markAllAsRead = useCallback(async () => {
+    try {
+      const { error } = await supabase.from('notifications').update({ read: true }).eq('user_id', userId)
+      if (error) throw error
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+      setErrorMessage('')
+    } catch (error) {
+      console.error('Could not mark all notifications as read:', error)
+      setErrorMessage('Could not update notification status.')
+    }
+  }, [userId])
+
+  useEffect(() => {
+    if (!userId) return undefined
+
+    const initialLoad = setTimeout(fetchNotifications, 0)
+    const interval = setInterval(fetchNotifications, 3000)
+
+    function handleClickOutside(e) {
+      if (bellRef.current && !bellRef.current.contains(e.target)) setIsOpen(false)
+    }
+    document.addEventListener('pointerdown', handleClickOutside)
+
+    return () => {
+      clearTimeout(initialLoad)
+      clearInterval(interval)
+      document.removeEventListener('pointerdown', handleClickOutside)
+    }
+  }, [fetchNotifications, handleIncomingNotification, userId])
+
+  const unreadCount = notifications.filter((n) => !n.read).length
+
+  return (
+    <div className="notif-wrapper" ref={bellRef}>
+      <button
+        type="button"
+        className="notif-bell-btn"
+        onClick={() => setIsOpen((open) => !open)}
+        aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+        aria-expanded={isOpen}
+        title="View Notifications"
+      >
+        <BellIcon className="notif-icon" />
+        {unreadCount > 0 && (
+          <span className="notif-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>
+        )}
+      </button>
+
+      {isOpen && (
+        <div className="notif-dropdown" id="notification-dropdown" role="region" aria-label="Notifications">
+          <div className="notif-header">
+            <div className="notif-header-title">
+              <strong id="notifications-heading">Notifications</strong>
+              {unreadCount > 0 && (
+                <span className="notif-header-count">{unreadCount} new</span>
+              )}
+            </div>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                className="notif-mark-all"
+                onClick={markAllAsRead}
+              >
+                Mark all read
+              </button>
+            )}
+          </div>
+
+          <div className="notif-list">
+            {errorMessage && (
+              <p className="alert-error" role="alert">{errorMessage}</p>
+            )}
+            {notifications.length === 0 ? (
+              <div className="notif-empty">
+                <span>📭</span>
+                <p>No notifications right now.</p>
+                <small>Updates on your reports and assignments will appear here.</small>
+              </div>
+            ) : (
+              notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`notif-item ${!n.read ? 'notif-unread' : ''}`}
+                  onClick={() => {
+                    markAsRead(n.id)
+                    if (n.issue_id && onSelectIssue) {
+                      onSelectIssue(n.issue_id)
+                      setIsOpen(false)
+                    }
+                  }}
+                >
+                  <div className="notif-item-header">
+                    <strong className="notif-item-title">{n.title}</strong>
+                    <span className="notif-item-time">
+                      {new Date(n.created_at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  <p className="notif-item-msg">{n.message}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Live Floating Toast Popup */}
+      {toast && (
+        <div
+          className="notif-toast"
+          onClick={() => {
+            markAsRead(toast.id)
+            if (toast.issue_id && onSelectIssue) {
+              onSelectIssue(toast.issue_id)
+            }
+            setToast(null)
+          }}
+        >
+          <div className="notif-toast-icon">
+            <BellIcon />
+          </div>
+          <div className="notif-toast-content">
+            <strong className="notif-toast-title">{toast.title}</strong>
+            <p className="notif-toast-msg">{toast.message}</p>
+          </div>
+          <button
+            type="button"
+            className="notif-toast-close"
+            onClick={(e) => {
+              e.stopPropagation()
+              setToast(null)
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

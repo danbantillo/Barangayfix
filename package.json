@@ -1,13 +1,15 @@
 {
-  "name": "it109-ckem1-busa-ckem1",
+  "name": "it109-ckem1-barangay-fix",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "npm run start",
+    "start": "npm run build && npm run preview",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview --strictPort",
+    "deploy": "powershell -ExecutionPolicy Bypass -File ./deploy.ps1"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",

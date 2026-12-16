@@ -1,145 +1,81 @@
-# BarangayFix – Architecture
+# BarangayFix Architecture
 
-**Architecture: MONOLITHIC**
-**Track: WEB**
+**Architecture:** Monolithic web application
+**Stack:** React, Vite, Supabase Auth, PostgreSQL, Storage, and Realtime
 
-BarangayFix is a web app where residents of a barangay report local problems (damaged roads, broken streetlights, garbage, drainage) and barangay officials update the status of each report.
+## System overview
 
----
+BarangayFix is one browser application with one deployable frontend. React renders the resident and administrator experiences. A shared Supabase client authenticates users and sends database, storage, and realtime requests to Supabase. PostgreSQL row-level security is responsible for data authorization; hiding a page or control in React is not an authorization boundary.
 
-## 1. Architecture choice: Monolithic
-
-BarangayFix is **one codebase and one app**: a single React + Vite front end that talks directly to **Supabase** (Auth + PostgreSQL). We run it with one command (`npm run dev`) and deploy it as one static build (`npm run build`).
-
-**Why monolithic fits our system**
-
-- The system is small and has one job: file a report, then track its status. There is no part that needs to scale or deploy on its own, so splitting it into services would add work without any benefit.
-- Supabase already provides the "backend" (authentication, database, row-level security). We do not need to write or host our own API server.
-- One repo, one `npm install`, one `.env` means every member can run the skeleton on their own PC without extra setup.
-- With a small group and a short timeline, one codebase keeps merging and pull requests simple.
-
----
-
-## 2. Diagram
+The current UI modules call Supabase directly rather than using a separate `services/` layer. This keeps the current project small, but couples screens to database table names. If the project grows, extract data operations into service modules as a separate architecture improvement.
 
 ```mermaid
 flowchart LR
-    subgraph Browser["Browser (web)"]
-        subgraph App["BarangayFix – React + Vite app (monolith)"]
-            Router["React Router<br/>(src/main.jsx, src/App.jsx)"]
-            Login["Login / Sign up<br/>(src/pages/Login.jsx)"]
-            Dash["Dashboard<br/>(placeholder page)"]
-            List["Reports list<br/>(placeholder page)"]
-            New["New report<br/>(placeholder page)"]
-            Lib["Supabase client + roleOf()<br/>(src/lib/supabase.js)"]
-            Router --> Login
-            Router --> Dash
-            Router --> List
-            Router --> New
-            Login --> Lib
-            Dash --> Lib
-            List --> Lib
-            New --> Lib
-        end
-    end
+    Browser["Browser"]
+    AuthGate["AuthGate<br/>session and profile"]
+    Resident["Resident app<br/>dashboard, reporting, community"]
+    Admin["Admin and staff app<br/>verification, assignment, field tasks"]
+    Components["Shared components<br/>notifications, issue timeline"]
+    Client["Shared Supabase client<br/>src/lib/supabase.js"]
+    Auth["Supabase Auth"]
+    Database[("PostgreSQL<br/>profiles, issues, issue_updates, notifications")]
+    Storage["Supabase Storage<br/>proofs, avatars, issue photos"]
+    Realtime["Supabase Realtime<br/>notification inserts"]
 
-    subgraph Supabase["Supabase (group project)"]
-        Auth["Supabase Auth<br/>(sign up / log in / log out)"]
-        DB[("PostgreSQL<br/>table: reports")]
-    end
-
-    Lib -- "VITE_SUPABASE_URL + ANON KEY (.env)" --> Auth
-    Lib -- "queries (checked by RLS)" --> DB
-    Auth -. "user id + role in JWT" .-> DB
+    Browser --> AuthGate
+    AuthGate --> Auth
+    AuthGate --> Resident
+    AuthGate --> Admin
+    Resident --> Client
+    Admin --> Client
+    Components --> Client
+    Client --> Auth
+    Client --> Database
+    Client --> Storage
+    Client --> Realtime
 ```
 
-**How the parts connect**
+## Main workflows
 
-1. The user opens the app in the browser. React Router decides which screen to show.
-2. Every screen uses the single Supabase client in `src/lib/supabase.js`, which is configured from `.env`.
-3. Sign up, log in and log out go to **Supabase Auth**. After login, Supabase returns a session (JWT) that holds the user id and role.
-4. Reads and writes to the `reports` table go to **PostgreSQL**. The session decides what each user is allowed to see or change.
+1. A resident signs up or an official submits a staff application. Every public signup starts with resident-level, pending access. Applicants upload residency proof or official credentials; an administrator reviews and approves or rejects the application.
+2. An approved resident creates an issue. Residents can read the community board and their own reports.
+3. An administrator assigns an issue to staff and updates its status. The report owner and assigned staff can post issue updates.
+4. The app creates notifications for issue participants. Notification inserts and administrator profile changes use database RPC functions so the database can check authorization.
+5. Notification updates appear through Supabase Realtime, with polling as a refresh fallback.
+6. Signed-in users can update their own name, address, and profile photo. A verified resident who changes their address returns to pending review.
 
----
+## Data model
 
-## 3. Main record: `reports`
+| Table | Purpose and important fields |
+|---|---|
+| `profiles` | One row per auth user: `id`, `full_name`, `email`, `address`, `avatar_url`, `proof_url`, `requested_role`, `verification_status`, `role`, `created_at`. Users can edit their own name, address, and avatar; role, application intent, and verification status are managed through the signup trigger/admin workflow. |
+| `issues` | Resident-submitted reports: `id`, `user_id`, `title`, `description`, `category`, `location`, `status`, `assigned_to`, `created_at`. Status is `Pending`, `In Progress`, or `Resolved`. |
+| `issue_updates` | Progress notes and photos associated with an issue, including the author and optional status change. |
+| `notifications` | Per-user notification messages linked to an issue, with a `read` flag. |
 
-Defined in `supabase/migrations/001_init.sql` (Part C).
+The ordered database scripts are in `supabase/migration/`. Apply migrations 001, 002, 003_profiles_storage, 005 through 014 in order, following the [README setup steps](../README.md). `003-fix_safe_rerun.sql` is a repair script, and `004_make_admin.sql` is a one-off administrator setup script—not part of the normal sequence. Migration 014 restores the admin assignment RPC and creates notifications for approved admins when reports are submitted.
 
-| # | Field | Type | Purpose |
-|---|---|---|---|
-| 1 | `id` | `uuid` (primary key, auto-generated) | Unique id of the report |
-| 2 | `reporter_id` | `uuid` (foreign key → `auth.users.id`) | The resident who filed the report |
-| 3 | `title` | `text` (required) | Short summary, e.g. "Broken streetlight on Purok 3" |
-| 4 | `category` | `text` (required) | Type of problem: `road`, `streetlight`, `garbage`, `drainage`, `other` |
-| 5 | `description` | `text` | Details and exact location of the problem |
-| 6 | `status` | `text` (default `'pending'`) | `pending` → `in_progress` → `resolved` |
+## Authorization and security
 
-> Note for Part C: if the migration uses different field names or values, update this table so the doc and the SQL match. Keep it at 4–6 fields for this checkpoint.
+- Supabase Auth provides user sessions. `AuthGate` restores a session on reload and routes by the profile’s database role and verification status.
+- RLS is enabled on the application tables by the migration scripts. Residents can read the community issue board and delete only their own issues; administrators can manage profiles; staff and administrators can update issues according to role and assignment policies.
+- Migration 007 removes client-side profile insertion, limits self-service profile updates to editable fields, and routes role/verification changes through `admin_update_profile`.
+- Migration 008 returns approved residents to pending review when their address changes.
+- Migration 009 stores staff application intent separately from the account role. New signups always start as resident/pending, and the admin RPC will only grant staff/admin roles to approved accounts. Staff applications must include proof before an administrator can approve them.
+- `AuthGate` mounts administrator/staff tools only for accounts with both an elevated role and approved verification status.
+- `staff_directory` exposes only staff/admin IDs, names, and roles to authenticated users; private profile details remain available only to the profile owner and administrators.
+- Report deletion is restricted to the report owner by RLS.
+- `create_issue_notification` checks report participation and recipient eligibility before inserting notifications. Issue-update inserts check the signed-in author’s profile role and relationship to the issue.
+- The browser uses only `VITE_SUPABASE_URL` and the public anon key. Never put a service-role key or third-party secret in frontend code.
 
----
+These policies must be applied to the Supabase project and verified with separate resident and administrator/staff accounts; source files alone do not prove the live project is configured correctly.
 
-## 4. Users and roles
+## Architecture choice and tradeoff
 
-Everyone logs in through Supabase Auth (email + password). The role is stored in the user's `app_metadata.role`. Only an admin (SQL Editor or Supabase dashboard) can set it, so a user cannot make themselves an official. The app reads it with `roleOf(user)` in `src/lib/supabase.js`; a user with no role set is a `resident`.
+A monolith fits a small, single-purpose class project: one frontend, one repository, and one deployment are easier for a three-person team to build and demonstrate than multiple services. Supabase supplies managed authentication, persistence, file storage, and realtime delivery.
 
-| Role | Who | What they can do |
-|---|---|---|
-| `resident` (default) | Any barangay resident who signs up | Sign up, log in, log out. Create reports. View their own reports and the status of each. |
-| `official` | Barangay officials, set manually by an admin | Everything a resident can do, plus view all reports and update the `status` of any report. |
+The accepted tradeoff is that UI components currently contain Supabase queries and therefore know about database tables. This is straightforward for the current scope but makes reuse and automated testing harder. A service layer can be introduced if the project expands; it is not represented as an existing layer today.
 
-**How to make someone an official** (run in the Supabase SQL Editor, using the person's email):
+## Integration scope
 
-```sql
-update auth.users
-set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role": "official"}'::jsonb
-where email = 'official@example.com';
-```
-
-The user must log out and log in again for the new role to appear in their session.
-
----
-
-## 5. Project map
-
-Where each part of the app sits in the folders. Files marked *(Part X)* belong to that part's pull request.
-
-```
-it109_ckem1/
-├── README.md                     # setup steps + "Who did what" table (Part A)
-├── .env.example                  # VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (Part B)
-├── .gitignore                    # keeps .env out of Git
-├── package.json                  # React, React Router, supabase-js, Vite (Part A)
-├── vite.config.js
-├── eslint.config.js
-├── index.html                    # Vite entry page
-├── docs/
-│   └── architecture.md           # this file (Part E)
-├── supabase/
-│   └── migrations/
-│       └── 001_init.sql          # `reports` table (Part C)
-├── public/                       # favicon and static icons
-└── src/
-    ├── main.jsx                  # mounts the app inside <BrowserRouter> (Part A)
-    ├── App.jsx                   # routes and navigation (Parts A and D)
-    ├── index.css, App.css        # styles
-    ├── lib/
-    │   └── supabase.js           # Supabase client + roleOf() (Part B)
-    └── pages/
-        ├── Login.jsx             # log in / sign up (Part B)
-        ├── Dashboard.jsx         # placeholder: summary screen (Part D)
-        ├── Reports.jsx           # placeholder: reports list (Part D)
-        └── NewReport.jsx         # placeholder: report form (Part D)
-```
-
-Screens (modules) and their routes
-
-| Screen | Route | Who sees it | Status in skeleton |
-|---|---|---|---|
-| Login / Sign up | `/login` | Everyone (logged out) | Working (Part B) |
-| Dashboard | `/` | Logged-in users | Placeholder (Part D) |
-| Reports list | `/reports` | Logged-in users | Placeholder (Part D) |
-| New report | `/reports/new` | Residents | Placeholder (Part D) |
-| Log out | button in the navigation | Logged-in users | Working (Part B) |
-
-Features such as filing real reports, photo upload and status updates come after this checkpoint.
+Implemented integrations include Supabase Auth, database access, Storage, Realtime, and the `admin_update_profile` and `create_issue_notification` PostgreSQL RPC functions. There is not yet a third-party API, a team-owned REST/GraphQL endpoint, or a webhook. The final-project rubric’s four-integration requirements should be tracked as final-phase work unless the instructor requires an earlier milestone.

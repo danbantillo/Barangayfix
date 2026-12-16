@@ -1,0 +1,1 @@
+export const PROFILE_COLUMNS = 'id, full_name, email, role, verification_status, address, avatar_url, proof_url, requested_role, created_at'
